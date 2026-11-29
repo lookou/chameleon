@@ -56,7 +56,7 @@ This tool is aimed at the gap these leave: a desktop app an auditor can install 
 
 - **AES-256-GCM** from [pyca/cryptography](https://cryptography.io/), with a random 96-bit nonce per file, the format tag as associated data and authenticated decryption. This is a standard choice; nothing to change.
 - **Key derivation:** Argon2id with 64 MiB memory, 3 passes and 4 lanes (RFC 9106's second recommended setting), with a random 16-byte salt per file. The [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) lists Argon2id first, with a minimum of 19 MiB and 2 iterations. An unlock takes about 0.5 s. Where the crypto library has no Argon2id, scrypt N=2^17 (the OWASP scrypt minimum) is used. The algorithm is recorded in each file and covered by the authentication tag.
-- **Older files:** versions up to 0.9.0 used scrypt N=2^15, below the OWASP minimum. Those files are still read, and are rewritten in the new format the first time they are opened with the right password.
+- **Older files:** earlier development builds used scrypt N=2^15, below the OWASP minimum. Those files are still read, and are rewritten in the new format the first time they are opened with the right password.
 - **Add-on integrity:** Ed25519 signatures over a manifest of SHA-256 file hashes.
 
 ## What is worth adding

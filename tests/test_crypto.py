@@ -11,7 +11,7 @@ PW = "fictional-pass-123"
 
 
 def old_blob(obj, pw, tag):
-    """按 0.9.0 及以前的格式加密（TMv1 / TMc1：scrypt N=2^15）。"""
+    """按早期开发版的格式加密（TMv1 / TMc1：scrypt N=2^15）。"""
     salt, nonce = os.urandom(16), os.urandom(12)
     data = json.dumps(obj, ensure_ascii=False).encode()
     return tag + salt + nonce + AESGCM(E.Vault._key(pw, salt)).encrypt(nonce, data, tag)

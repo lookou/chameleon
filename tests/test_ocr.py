@@ -272,7 +272,7 @@ def test_install_checks_platform_protocol_version_and_paths(tmp_path, addon):
         O.install(rewrite(signed_zip(tmp_path, "q.zip", key), tmp_path / "q2.zip",
                           manifest=lambda m: m.update(protocol=O.PROTOCOL + 1), key=key))
     with pytest.raises(O.Error, match="太旧"):
-        O.install(signed_zip(tmp_path, "v.zip", key, version="0.1.0"))
+        O.install(signed_zip(tmp_path, "v.zip", key, version="0.0.0"))
     # 即使签了名（例如私钥泄露），不安全的路径和链接也不装
     good = signed_zip(tmp_path, "e.zip", key)
     evil = rewrite(good, tmp_path / "e2.zip", add={"../逃出去.txt": b"x"},
