@@ -5,6 +5,7 @@ An offline desktop tool for auditors who want to use an AI assistant on client d
 1. **Mask.** Load PDF, Word, Excel and CSV files. The tool replaces sensitive items with numbered placeholders such as `【公司0001】` or `【金额0003】`, and a person reviews every replacement side by side with the original.
 2. **Give to AI.** Only reviewed and released text leaves the tool. Each send is logged as a batch.
 3. **Restore.** Paste the AI's answer, or drop the Word, Excel or text file it returned. Placeholders turn back into the real names. Numbers the AI invented, or that were never sent, are flagged instead of being silently restored.
+   Calculations on masked amounts are done here, not by the AI: the AI writes a formula such as `{{= 【金额0001】-【金额0002】 }}`, and the tool puts the real amounts in and calculates the result on this computer.
 
 Everything runs on the local computer, and nothing is uploaded. The mapping from placeholders to originals is encrypted with a per-project password (Argon2id + AES-256-GCM).
 
@@ -33,6 +34,7 @@ Everything runs on the local computer, and nothing is uploaded. The mapping from
   - Watermarks are detected and removed from the text.
   - Headers, footers, comments, hidden text and embedded objects are not sent to the AI.
   - Release is per file, and a file whose content changes after release is pulled back.
+- **Calculations without sending amounts.** The AI never sees the real amounts, so it is told not to calculate. It writes formulas instead, either `{{= (【金额0003】-【金额0007】)/【金额0003】*100 }}` in text or ordinary cell formulas such as `=C5-C9` in Excel. On restore, the tool substitutes the real amounts and calculates the results, using exact decimal arithmetic. It also lists every calculation, with the real amounts filled in, for the reviewer to check. Only numbers, placeholders, `+ - * /` and brackets are accepted; nothing is executed. If amounts alone don't identify the client, you can instead tick "Keep amounts" and let the AI see them.
 - **Traceability.** For every placeholder you can see its source, the files it appears in, the send batch and how many times it was restored. The activity log contains no original text, so it can go straight into working papers.
 - **Scanned PDFs (optional).** Text recognition is a separate, signed add-on (RapidOCR / PP-OCRv4, about 300 MB). It isn't installed by default, runs only on request and works offline.
 - **Made for non-technical users.** A first-run guide and a fictional sample project to practise on. A plain-language “Next: …” line on every file says what to do. Passwords are remembered in the system keychain by default. There's a large-text option, and text recognition installs with one click when its package is in Downloads.

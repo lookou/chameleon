@@ -7,7 +7,7 @@ import traceback
 from pathlib import Path
 
 from PySide6.QtCore import (QPoint, QSize, Qt, QThread, QUrl, Signal)
-from PySide6.QtGui import (QColor, QDesktopServices, QKeySequence, QShortcut, QTextCharFormat, QTextCursor)
+from PySide6.QtGui import (QColor, QDesktopServices, QFont, QKeySequence, QShortcut, QTextCharFormat, QTextCursor)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog,
                                QFrame, QHBoxLayout, QHeaderView, QListWidget, QListWidgetItem, QMainWindow,
                                QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSplitter, QStackedWidget,
@@ -31,8 +31,12 @@ from .review import (STATE_CHIP, FileRow, Inspector, SelPane, TermPopover, categ
                      mark_pane, mask_spans, warn_selections, word_spans)
 
 PROMPT = (tr("文中【公司0001】【人员0002】【金额0003】这类带方括号和编号的内容是脱敏占位符。"
-          "请在回答里原样保留它们（括号和编号都不要改），不要翻译、改写、合并，也不要自己编新的编号；"
-          "需要计算金额时，请写出用到的占位符和计算过程。"))
+          "请在回答里原样保留它们（括号和编号都不要改），不要翻译、改写、合并，也不要自己编新的编号。")
+          + "\n" +
+          tr("【金额…】代表真实金额，你看不到数值，不要猜测或自己算出结果。需要计算时，把算式写在 {{= }} 里，"
+             "例如：毛利率为 {{= (【金额0003】-【金额0007】)/【金额0003】*100 }}%；"
+             "算式里只用占位符、数字、+ - * / 和括号。还原时软件会代入真实金额算出结果。"
+             "如果交回 Excel，请直接写引用单元格的公式（例如 =C5-C9）。"))
 STATE = {"wait": ("●", tr("待复核"), "warning_text"), "done": ("✓", tr("已放行"), "success_text"),
          "blocked": ("!", tr("无法处理"), "danger_text"), "residual": ("!", tr("有残留，已拦截"), "danger_text"), "new": ("…", tr("处理中"), "text3")}
 
@@ -430,12 +434,22 @@ class Window(QMainWindow):
         self.r_list.header().setSectionResizeMode(2, QHeaderView.ResizeToContents)
         self.r_list.itemClicked.connect(lambda it, *_: self.rgoto(it.data(0, Qt.UserRole)))
         self.r_list.setToolTip(tr("点一项跳到它在两边的位置"))
+        self.r_calc_title = label(tr("计算结果"), "h3")
+        self.r_calc = QListWidget(objectName="files")
+        self.r_calc.setWordWrap(True)
+        self.r_calc.setResizeMode(QListWidget.Adjust)
+        self.r_calc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.r_calc.itemClicked.connect(lambda it: self.rgoto_calc(it.data(Qt.UserRole)))
+        self.r_calc.setToolTip(tr("软件在本机用真实金额算出的结果。点一项跳到它在还原文字里的位置"))
+        self.r_calc.setMaximumHeight(240)
+        self.rcalcs = []
         self.warn = label("", "muted")
         self.r_empty = label(tr("粘贴或拖入 AI 的回答后，这里会列出还原了什么、哪些需要核对"), "faint")
         self.r_empty.setWordWrap(True)
         check, cl = card(label(tr("核对结果"), "h2"), self.r_empty, hbox(self.r_ok, stretch_at=1), self.r_bad, self.r_unsent,
-                         self.r_issue, self.warn, self.r_list_title, self.r_list, margins=14, spacing=8)
-        cl.setStretch(8, 1)
+                         self.r_issue, self.r_calc_title, self.r_calc, self.warn, self.r_list_title, self.r_list,
+                         margins=14, spacing=8)
+        cl.setStretch(10, 1)
         cl.addStretch(0)                  # 清单隐藏时由它占住空白，内容不被拉散
         check.setMinimumWidth(320)
         check.setMaximumWidth(400)
@@ -1387,6 +1401,24 @@ class Window(QMainWindow):
             s.cursor.setPosition(b, QTextCursor.KeepAnchor)
             s.format = f
             sels.append(s)
+        for c in summary["calcs"]:
+            f = QTextCharFormat()
+            if c["error"]:
+                f.setBackground(QColor(theme.c("danger_soft")))
+                f.setForeground(QColor(theme.c("danger_text")))
+            elif c["hint"]:
+                f.setUnderlineStyle(QTextCharFormat.DotLine)
+                f.setUnderlineColor(QColor(theme.c("primary")))
+            else:
+                f.setBackground(QColor(theme.c("primary_soft")))
+                f.setForeground(QColor(theme.c("primary_text")))
+                f.setFontWeight(QFont.Bold)
+            s = QTextEdit.ExtraSelection()
+            s.cursor = QTextCursor(doc)
+            s.cursor.setPosition(c["at"][0])
+            s.cursor.setPosition(c["at"][1], QTextCursor.KeepAnchor)
+            s.format = f
+            sels.append(s)
         self.back.setExtraSelections(sels)
         self.show_check(summary if t.strip() else None)
 
@@ -1395,6 +1427,7 @@ class Window(QMainWindow):
         has = bool(s) or bool(lines)
         self.r_empty.setVisible(not has)
         self.r_issue.clear()
+        self.fill_calcs(s.get("calcs", []) if s else [])
         if not s:
             self.r_ok.hide()
             self.r_bad.hide()
@@ -1434,6 +1467,41 @@ class Window(QMainWindow):
             msg.append(tr("这个项目还没有外发记录，无法核对哪些编号发给过 AI"))
         self.warn.setText("\n".join(msg + list(lines)))
         self.warn.setVisible(bool(msg or lines))
+
+    def fill_calcs(self, calcs):
+        """算式结果：AI 用 {{= }} 写的已写进还原结果；没加标记、看得出是算式的仅供核对。"""
+        self.rcalcs = calcs
+        self.r_calc.clear()
+        for i, c in enumerate(calcs):
+            if c["error"]:
+                res = tr("算不出：%s") % c["error"]
+            else:
+                res = c["result"] + ("" if not c["hint"] else tr("（参考）"))
+            it = QListWidgetItem("%s\n＝ %s" % (res, c["shown"]))
+            it.setData(Qt.UserRole, i)
+            if c["error"]:
+                it.setForeground(QColor(theme.c("danger_text")))
+            elif c["hint"]:
+                it.setToolTip(tr("AI 没有用 {{= }} 标出这个算式，软件照算一遍供核对，没有写进还原结果"))
+                it.setForeground(QColor(theme.c("text3")))
+            else:
+                it.setToolTip(tr("已写进还原结果"))
+            self.r_calc.addItem(it)
+        n = len(calcs)
+        bad = sum(bool(c["error"]) for c in calcs)
+        self.r_calc_title.setText(tr("计算结果　%d 个") % n + (tr("，%d 个算不出") % bad if bad else ""))
+        self.r_calc_title.setVisible(bool(n))
+        self.r_calc.setVisible(bool(n))
+
+    def rgoto_calc(self, i):
+        if self.rmode != "text" or i is None or i >= len(self.rcalcs):
+            return
+        a, b = self.rcalcs[i]["at"]
+        c = self.back.textCursor()
+        c.setPosition(a)
+        c.setPosition(b, QTextCursor.KeepAnchor)
+        self.back.setTextCursor(c)
+        self.back.centerCursor()
 
     def goto_issue(self, it):
         self.rgoto(it.data(Qt.UserRole))

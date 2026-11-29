@@ -115,6 +115,18 @@ When the AI has answered, click **③ Restore AI answer** at the top.
 
 ![Restore](images/en/08-restore.png)
 
+### 5.1 Calculations
+
+The AI can't see the real amounts, so the text you attach tells it not to calculate. It writes formulas instead, such as `{{= 【金额0001】-【金额0002】 }}`. When you restore, the app puts the real amounts in and calculates the result on your computer.
+
+- The result appears in the restored text, highlighted in blue.
+- **Calculations** in the Check result panel lists every result, with the formula and the real amounts underneath. Click one to jump to it.
+- A formula that can't be calculated (for example, division by 0) is shown in red as “can't calculate”. The app never guesses.
+- If the AI wrote a formula without `{{= }}`, the app still calculates it for you to compare, marked “(for reference)”, but leaves the text unchanged.
+- In an Excel file the AI returns, ordinary formulas such as `=C5-C9` work as usual. Excel recalculates them with the real amounts when you open the file.
+
+Check important figures against your working papers, as you would for any AI output.
+
 > **Restore in the same project you masked in.** Every project numbers from 0001, so using the wrong project restores another company's names.
 
 ---

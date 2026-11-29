@@ -43,7 +43,7 @@ def test_english_translates_text_but_not_data(english):
     assert i18n.kind("公司") == "Company" and i18n.tr("项目") == "Projects" and i18n.kind("项目") == "Project"
     # 占位符类型、提示语里的占位符写法不变：还原靠它们
     prompt = i18n.tr("文中【公司0001】【人员0002】【金额0003】这类带方括号和编号的内容是脱敏占位符。请在回答里原样保留它们"
-                     "（括号和编号都不要改），不要翻译、改写、合并，也不要自己编新的编号；需要计算金额时，请写出用到的占位符和计算过程。")
+                     "（括号和编号都不要改），不要翻译、改写、合并，也不要自己编新的编号。")
     assert "【公司0001】【人员0002】【金额0003】" in prompt and "placeholder" in prompt
     assert os.environ[i18n.ENV] == "en"            # 子进程（多进程脱敏）跟着用同一种语言
 

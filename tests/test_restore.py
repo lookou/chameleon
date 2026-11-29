@@ -55,7 +55,7 @@ def test_files(root):
     wb.active["F1"] = '="【公司0001】"&E1'
     wb.save(root / "b.xlsx")
     dst, n, unknown, notes = R.restore_file(root / "b.xlsx", p, v)
-    assert openpyxl.load_workbook(dst).worksheets[0]["F1"].value == '="【公司0001】"&E1' and "公式" in notes[0]
+    assert openpyxl.load_workbook(dst).worksheets[0]["F1"].value == '="北京华澄有限公司"&E1' and not notes  # 公式里引号中的占位符也还原
     with pytest.raises(ValueError):
         R.restore_file(root / "a.pdf", p, v)
     log = (p / "操作日志.jsonl").read_text(encoding="utf-8")

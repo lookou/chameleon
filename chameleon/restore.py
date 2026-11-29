@@ -5,6 +5,7 @@ import re
 import zipfile
 from pathlib import Path
 
+from chameleon import calc as C
 from chameleon import engine as E
 from chameleon.i18n import tr
 
@@ -51,26 +52,34 @@ def _xlsx(src, dst, v):
             raise ValueError(tr("文件解压后过大"))
         lost = any(i.filename.lower().startswith(("xl/media/", "xl/charts/", "xl/drawings/")) for i in z.infolist())
     wb = openpyxl.load_workbook(src)
-    n, unknown, formula = 0, set(), 0
+    n, unknown, formula, formulas, calc_bad = 0, set(), 0, 0, 0
     for ws in wb.worksheets:
         for row in ws.iter_rows():
             for c in row:
-                if not isinstance(c.value, str) or not E.TOKEN_LOOSE.search(c.value):
+                if not isinstance(c.value, str):
                     continue
-                if c.data_type == "f":           # 公式里的占位符不动，避免改坏公式
-                    formula += 1
+                if c.data_type == "f":           # Excel 公式：金额占位符换成数字，文字占位符只换引号里的
+                    formulas += 1
+                    if E.TOKEN_LOOSE.search(c.value):
+                        c.value, k, left, bad = formula_restore(c.value, v)
+                        n, formula, unknown = n + k, formula + left, unknown | bad
                     continue
-                n += count(c.value)
+                if not E.TOKEN_LOOSE.search(c.value) and not C.MARK.search(c.value):
+                    continue
                 whole = E.TOKEN_LOOSE.fullmatch(c.value.strip())
-                out, bad = E.restore(c.value, v)
-                unknown |= set(bad)
-                n -= len(E.TOKEN_LOOSE.findall(out))
+                one = C.MARK.fullmatch(c.value.strip())
+                out, _, s = check(c.value, v)
+                n, unknown = n + s["n"], unknown | set(s["unknown"])
+                calc_bad += sum(bool(x["error"]) for x in s["calcs"] if not x["hint"])
                 num = out.replace(",", "").strip()
-                if whole and whole.group(1) == "金额" and re.fullmatch(r"-?\d+(\.\d+)?", num):
+                if ((whole and whole.group(1) == "金额") or (one and not s["calcs"][0]["error"])) \
+                        and re.fullmatch(r"-?\d+(\.\d+)?", num):
                     c.value = float(num) if "." in num else int(num)
                 else:
                     c.value = out
                     c.data_type = "s"            # 原文以 = 开头也只当文字
+    if formulas:                                 # 打开时让 Excel 用真实金额重算
+        wb.calculation.fullCalcOnLoad = True
     renamed = []
     if not formula and not any(c.data_type == "f" for ws in wb.worksheets for r in ws.iter_rows() for c in r):
         for ws in wb.worksheets:
@@ -84,9 +93,43 @@ def _xlsx(src, dst, v):
     notes = []
     if formula:
         notes.append(tr("%d 个公式里的占位符没有还原") % formula)
+    if calc_bad:
+        notes.append(tr("%d 个算式算不出，已标“无法计算”，请核对") % calc_bad)
     if lost:
         notes.append(tr("图片或图表可能没有保留，请对照 AI 原文件"))
     return n, sorted(unknown), notes
+
+
+def formula_restore(f, v):
+    """Excel 公式里的占位符：引号里的换成原文（引号加倍）；引号外的金额换成数字，公式照常计算。
+    返回 (新公式, 还原处数, 没还原的个数, 本项目没有的占位符)。"""
+    out, pos, n, left, unknown = [], 0, 0, 0, set()
+    for m in E.TOKEN_LOOSE.finditer(f):
+        out.append(f[pos:m.start()])
+        pos = m.end()
+        t = "【%s%s】" % (m.group(1), m.group(2))
+        val = v.by_token.get(t)
+        quoted = f[:m.start()].count('"') % 2 == 1
+        if val is None:
+            unknown.add(t)
+            left += 1
+            out.append(m.group())
+        elif quoted:
+            out.append(val.replace('"', '""'))
+            n += 1
+        else:
+            try:
+                d, _ = C.amount(val) if m.group(1) == "金额" else (None, 0)
+            except C.CalcError:
+                d = None
+            if d is None:
+                left += 1
+                out.append(m.group())
+            else:
+                out.append(("(%s)" % d) if d < 0 else str(d))
+                n += 1
+    out.append(f[pos:])
+    return "".join(out), n, left, unknown
 
 
 # ---------- Word：只改 <w:t> 里的文字，格式、表格、图片原样保留 ----------
@@ -124,8 +167,9 @@ def _docx_part(xml, v):
     for g in _paragraphs(xml):
         texts = [_unescape(m.group(1)) for m in g]
         joined = "".join(texts)
-        found = list(E.TOKEN_LOOSE.finditer(joined))
-        if not found:
+        _, _, s = check(joined, v)
+        n, unknown = n + s["n"], unknown | set(s["unknown"])
+        if not s["spans"]:
             continue
         starts, acc = [], 0
         for t in texts:
@@ -135,18 +179,13 @@ def _docx_part(xml, v):
         def at(i):                      # 第 i 个字落在哪段格式里（空段跳过）
             k = bisect.bisect_right(starts, i) - 1
             return k, i - starts[k]
-        for m in reversed(found):
-            t = "【%s%s】" % (m.group(1), m.group(2))
-            if t not in v.by_token:
-                unknown.add(t)
-                continue
-            n += 1
-            (i, a), (j, b) = at(m.start()), at(m.end() - 1)
+        for start, end, new in reversed(s["spans"]):
+            (i, a), (j, b) = at(start), at(end - 1)
             b += 1
             if i == j:
-                texts[i] = texts[i][:a] + v.by_token[t] + texts[i][b:]
+                texts[i] = texts[i][:a] + new + texts[i][b:]
             else:
-                texts[i] = texts[i][:a] + v.by_token[t]
+                texts[i] = texts[i][:a] + new
                 for k in range(i + 1, j):
                     texts[k] = ""
                 texts[j] = texts[j][b:]
@@ -217,8 +256,8 @@ def restore_file(src, project, v, sent=None, by=""):
         n, unknown, notes = _docx(src, dst, v)
     else:
         text = decode(src.read_bytes())
-        out, unknown = E.restore(text, v)
-        n, notes = count(text) - len(E.TOKEN_LOOSE.findall(out)), []
+        out, n, unknown = apply(text, v)
+        notes = []
         # csv 用带 BOM 的 UTF-8，Excel 打开不乱码
         dst.write_bytes(out.encode("utf-8-sig" if src.suffix.lower() == ".csv" else "utf-8"))
     log(project, len(unknown), **trail(source_text(src), v, sent, n, by, "文件"))
@@ -229,40 +268,131 @@ def trail(text, v, sent, n, by, source):
     """还原记录里留的追溯信息：用到哪些占位符（编号，不是原文）、几个没发过。"""
     import hashlib
     _, marks, s = check(text, v, sent)
-    return dict(n=n, unsent=len(s["unsent"]), tokens=sorted({m[3] for m in marks if m[4] != "unknown"}),
-                source=source, by=by, sha256=hashlib.sha256(text.encode("utf-8")).hexdigest())
+    used = {m[3] for m in marks if m[4] != "unknown"} | {t for t, st in s["inner"] if st != "unknown"}
+    rec = dict(n=n, unsent=len(s["unsent"]), tokens=sorted(used),
+               source=source, by=by, sha256=hashlib.sha256(text.encode("utf-8")).hexdigest())
+    done = [c for c in s["calcs"] if not c["hint"]]
+    if done:                            # 只记个数，不记金额
+        rec.update(calcs=len(done), calc_errors=sum(bool(c["error"]) for c in done))
+    return rec
+
+
+def _pieces(text):
+    """要替换的位置，按顺序：("calc", 算式标记) 或 ("tok", 占位符)。算式里的占位符归算式。"""
+    calcs = list(C.MARK.finditer(text))
+    out, k = [], 0
+    for m in E.TOKEN_LOOSE.finditer(text):
+        while k < len(calcs) and calcs[k].end() <= m.start():
+            out.append(("calc", calcs[k]))
+            k += 1
+        if k < len(calcs) and calcs[k].start() <= m.start():
+            continue
+        out.append(("tok", m))
+    out += [("calc", c) for c in calcs[k:]]
+    return out
 
 
 def check(text, v, sent=None):
-    """核对 AI 回答里的占位符。返回 (还原后的文字, 标记列表, 汇总)。
+    """核对 AI 回答里的占位符，并算出 {{= 算式 }}。返回 (还原后的文字, 标记列表, 汇总)。
     标记：(起, 止, 类型, 占位符, 状态)，状态 ok / unknown（映射表里没有）/ unsent（没发给过 AI，可能是 AI 编的）。
+    汇总里 spans 是原文上的替换 [(起, 止, 新文字)]；calcs 是每个算式：
+    expr 原样、shown 代入真实金额后、result 结果文字、error 算不出的原因、at 结果在还原文字里的位置、
+    hint 为真表示 AI 没加标记、只是看得出是算式，结果仅供核对、没有写进还原文字。
     sent 为 None 表示没有外发记录，不做“没发过”的核对。"""
-    out, marks, pos, size = [], [], 0, 0
-    loose, unknown, unsent, n = 0, [], [], 0
-    for m in E.TOKEN_LOOSE.finditer(text):
+    out, marks, spans, calcs, inner, pos, size = [], [], [], [], [], 0, 0
+    s = dict(n=0, loose=0, unknown=[], unsent=[])
+
+    def look(m):
+        t = "【%s%s】" % (m.group(1), m.group(2))
+        if t not in v.by_token:
+            if t not in s["unknown"]:
+                s["unknown"].append(t)
+            return t, None, "unknown"
+        s["n"] += 1
+        if m.group() != t:
+            s["loose"] += 1
+        if sent is not None and t not in sent:
+            if t not in s["unsent"]:
+                s["unsent"].append(t)
+            return t, v.by_token[t], "unsent"
+        return t, v.by_token[t], "ok"
+
+    def resolve(m):
+        t, val, state = look(m)
+        inner.append((t, state))
+        if val is None:
+            raise C.CalcError(tr("%s 本项目里没有") % t)
+        if m.group(1) != "金额":
+            raise C.CalcError(tr("%s 不是金额") % t)
+        return val
+
+    def quiet(m):                       # 只算、不计数（没加标记的算式，正文里已经计过）
+        t = "【%s%s】" % (m.group(1), m.group(2))
+        if t not in v.by_token:
+            raise C.CalcError(tr("%s 本项目里没有") % t)
+        if m.group(1) != "金额":
+            raise C.CalcError(tr("%s 不是金额") % t)
+        return v.by_token[t]
+
+    def shown(expr):
+        return C.substitute(expr, lambda m: v.by_token.get("【%s%s】" % (m.group(1), m.group(2)), m.group()))
+
+    segs = []
+    for what, m in _pieces(text):
         out.append(text[pos:m.start()])
         size += m.start() - pos
         pos = m.end()
-        t = "【%s%s】" % (m.group(1), m.group(2))
-        start = size
-        if t in v.by_token:
-            val, state = v.by_token[t], "ok"
-            n += 1
-            if m.group() != t:
-                loose += 1
-            if sent is not None and t not in sent:
-                state = "unsent"
-                if t not in unsent:
-                    unsent.append(t)
+        if what == "tok":
+            t, val, state = look(m)
+            val = m.group() if val is None else val
+            marks.append((size, size + len(val), m.group(1), t, state))
         else:
-            val, state = m.group(), "unknown"
-            if t not in unknown:
-                unknown.append(t)
+            c = dict(expr=m.group(1).strip(), shown=shown(m.group(1)), hint=False, error="", result="")
+            try:
+                c["value"], c["result"] = C.evaluate(m.group(1), resolve)
+                val = c["result"]
+            except C.CalcError as e:
+                c["error"] = str(e)
+                val = tr("〔无法计算：%s〕") % c["shown"]
+            c["at"] = (size, size + len(val))
+            calcs.append(c)
+        if val != m.group():
+            spans.append((m.start(), m.end(), val))
+        segs.append((m.start(), m.end(), size, size + len(val)))
         out.append(val)
         size += len(val)
-        marks.append((start, start + len(val), m.group(1), t, state))
     out.append(text[pos:])
-    return "".join(out), marks, dict(n=n, loose=loose, unknown=unknown, unsent=unsent)
+
+    def omap(p):
+        off = 0
+        for ia, ib, oa, ob in segs:
+            if p >= ib:
+                off = ob - ib
+            elif p >= ia:
+                return oa
+            else:
+                break
+        return p + off
+    marked = [(m.start(), m.end()) for m in C.MARK.finditer(text)]
+    for a, b in C.bare(text):
+        if any(x < b and a < y for x, y in marked):
+            continue
+        expr = text[a:b]
+        c = dict(expr=expr, shown=shown(expr), hint=True, error="", result="", at=(omap(a), omap(b)))
+        try:
+            c["value"], c["result"] = C.evaluate(expr, quiet)
+        except C.CalcError as e:
+            c["error"] = str(e)
+        calcs.append(c)
+    calcs.sort(key=lambda c: c["at"])
+    s.update(spans=spans, calcs=calcs, inner=inner)
+    return "".join(out), marks, s
+
+
+def apply(text, v):
+    """还原一段文字（含算式）。返回 (还原后, 还原处数, 不存在的占位符)。"""
+    out, _, s = check(text, v)
+    return out, s["n"], s["unknown"]
 
 
 def source_text(src):
@@ -283,8 +413,7 @@ def source_text(src):
 
 
 def restore_text(text, project, v):
-    out, unknown = E.restore(text, v)
-    return out, count(text) - len(E.TOKEN_LOOSE.findall(out)), unknown
+    return apply(text, v)
 
 
 def save_text(out, project, v=None, src_text=None, sent=None, by=""):

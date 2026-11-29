@@ -120,6 +120,9 @@ def run(out=None):
             words.write_docx(ai, ["结论：" + st["v"].token("公司", COMPANY, COMPANY)])
             dst, k, bad, _ = R.restore_file(ai, st["p"].root, st["v"])
             assert k == 1 and not bad and COMPANY in R.source_text(dst), "Word 还原不完整"
+            cv = E.Vault()
+            a = cv.token("金额", "100.50", "100.50")
+            assert R.restore_text("{{= %s*2 }}" % a, st["p"].root, cv)[0] == "201.00", "本机计算不对"
             return "还原 %d 处，Word 文件 %d 处" % (n, k)
         step("还原", back)
 

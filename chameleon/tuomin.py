@@ -521,10 +521,11 @@ def cmd_release(a):
 
 
 def cmd_restore(a):
+    from chameleon import restore as R
     p = Project(a.project)
     v = open_vault(p, password())
     src = Path(a.file)
-    out, unknown = E.restore(src.read_text(encoding="utf-8-sig"), v)
+    out, _, unknown = R.restore_text(src.read_text(encoding="utf-8-sig"), p.root, v)
     p.restored.mkdir(exist_ok=True)
     dst = p.restored / src.name
     if dst.resolve() == src.resolve():
