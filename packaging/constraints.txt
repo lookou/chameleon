@@ -1,4 +1,5 @@
-# 打包时锁定的版本（与已测试通过的开发环境一致），升级前先跑 pytest 和自检
+# Versions pinned for release builds (same as the tested development environment).
+# Run pytest and the self-test before changing any of them.
 PySide6-Essentials==6.9.3
 shiboken6==6.9.3
 pypdfium2==5.11.0

@@ -173,3 +173,10 @@ def test_auto_names_drop_lead_in_text():
     assert not any(n.startswith(("主要", "关联", "实际")) for n in got)
     for keep in ("向阳科技有限公司", "和信会计师事务所", "中信证券股份有限公司", "为民服务有限公司"):
         assert E.cut_lead(keep) == keep
+
+
+def test_requirement_files_are_ascii():
+    """pip reads these with the system code page on Windows (cp1252, cp936…): non-ASCII text breaks the build."""
+    root = Path(__file__).resolve().parent.parent
+    for f in list((root / "requirements").glob("*.txt")) + [root / "packaging" / "constraints.txt"]:
+        f.read_bytes().decode("ascii")
