@@ -144,3 +144,22 @@ def test_english_interface_has_no_chinese_ui_text(tmp_path):
     assert r.returncode == 0, r.stderr[-2000:]
     line = [x for x in r.stdout.splitlines() if x.startswith("UNTRANSLATED")][-1]
     assert line == "UNTRANSLATED []", line
+
+
+def test_masking_is_the_same_in_every_language(tmp_path, monkeypatch):
+    """界面语言只改显示：同一批虚构文件，中文和英文界面下替换和“可能漏掉”必须完全一样。"""
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from chameleon import sample, tuomin as T
+    out = {}
+    for lang in ("zh", "en"):
+        monkeypatch.setenv("TUOMIN_HOME", str(tmp_path / lang))
+        i18n.set_language(lang)
+        try:
+            p, pw = sample.make()
+            rs, v = T.run_project(p, pw, sorted((p.root / "原件").iterdir()))
+            out[lang] = ([(r.get("status"), r.get("hits"), r.get("suspects")) for r in rs], sorted(v.by_token),
+                         sorted(v.origin.values()))
+        finally:
+            i18n.set_language("zh")
+    assert out["zh"] == out["en"]

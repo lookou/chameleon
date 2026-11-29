@@ -184,17 +184,22 @@ class NewDialog(QDialog):
                     (tr("2  被审计单位"), tr("这些名称一定会被替换；左侧“词库”里启用的分组也会一起使用"), ((tr("全称"), self.full), (tr("简称"), self.alias))),
                     (tr("3  项目密码"), tr("还原 AI 回答时要用这个密码，丢失后无法还原。记在钥匙串里也请另外抄一份放在安全的地方"),
                      ((tr("密码"), self.pw), (tr("再输一次"), self.pw2), ("", self.keep_pw))))
+        heads = []
         for title, hint, rows in sections:
             form = QFormLayout()
             form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
             form.setLabelAlignment(Qt.AlignRight)
             for a, b in rows:
                 x = QLabel(a)
-                x.setFixedWidth(64)
                 x.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                heads.append(x)
                 form.addRow(x, b)
             c, _ = card(label(title, "h2"), label(hint, "muted"), form, margins=14, spacing=6)
             lay.addWidget(c)
+        # 三组的标签一样宽，按最长的一个（英文等语言比中文长）
+        width = max([64] + [x.fontMetrics().horizontalAdvance(x.text()) + 8 for x in heads])
+        for x in heads:
+            x.setFixedWidth(width)
         lay.addWidget(self.safe)
         lay.addWidget(self.tip)
         ok = button(tr("建立并开始脱敏"), self.go, "primary")

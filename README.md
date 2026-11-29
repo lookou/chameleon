@@ -10,6 +10,14 @@ Everything runs on the local computer, and nothing is uploaded. The mapping from
 
 中文说明：[README.zh-CN.md](README.zh-CN.md)
 
+**New here? Read the [step-by-step user guide](docs/guide.en.md)** (中文：[使用指南](docs/guide.zh-CN.md)).
+
+![Review: original and masked version side by side, every replacement listed](docs/images/en/05-review-ready.png)
+
+| Give to AI | Restore and check the AI's answer |
+|---|---|
+| ![Give to AI](docs/images/en/07-give-to-ai.png) | ![Restore](docs/images/en/08-restore.png) |
+
 > **Scope.** The detection rules and built-in word lists target **Simplified Chinese documents** (Chinese company names, ID numbers, phone numbers and amounts). The interface is available in Chinese and English, and other interface languages can be added (see below). Detection for other document languages is not implemented yet.
 >
 > **Classified material must never be loaded.** Masking is not declassification. The tool stops a project as soon as it finds a classification marking, but that check is only a last line of defence.

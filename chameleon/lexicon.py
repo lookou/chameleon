@@ -114,7 +114,8 @@ class Group:
 
     @property
     def label(self):
-        return tr("%s（内置）") % self.title if self.builtin else self.name
+        """存进映射表的来源名（数据，不随界面语言变；engine 靠“内置”二字认内置词库）。显示用 title。"""
+        return "%s（内置）" % self.name if self.builtin else self.name
 
     @property
     def title(self):

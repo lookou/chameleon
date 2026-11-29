@@ -191,7 +191,7 @@ class Window(QMainWindow):
         self.list_empty.hide()
         left, ll = card(self.files_title, self.done_bar, self.count, fseg, self.drop,
                         hbox(self.busy, self.ocr_stop, stretch_at=1), self.bar, self.list,
-                        self.list_empty, hbox(self.keep, self.scan_btn, self.remove_btn, stretch_at=1), margins=12, spacing=8)
+                        self.list_empty, self.keep, hbox(self.scan_btn, self.remove_btn, stretch_at=2), margins=12, spacing=8)
         ll.setStretch(7, 1)
         left.setMinimumWidth(270)
         left.setMaximumWidth(340)

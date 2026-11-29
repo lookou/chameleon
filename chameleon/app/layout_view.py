@@ -414,9 +414,15 @@ class LayoutView(QWidget):
         a, b = sorted((self.left, self.right), key=lambda v: v.viewport().width())
         a.fit = b.fit = True
         a.fit_width()
+        center = a.mapToScene(a.viewport().rect().center())
+        bars = (b.horizontalScrollBar(), b.verticalScrollBar())
         self.syncing = True
+        for bar in bars:            # 两边滚动条互相跟随：对齐时先断开，免得 b 的旧位置又推回 a
+            bar.blockSignals(True)
         b.setTransform(a.transform())
-        b.centerOn(a.mapToScene(a.viewport().rect().center()))
+        b.centerOn(center)
+        for bar in bars:
+            bar.blockSignals(False)
         self.syncing = False
 
     # ---- PDF ----
@@ -524,11 +530,11 @@ class LayoutView(QWidget):
             it = self.items[side][i]
             it.current = rects
             it.update()
-            pt = it.mapToScene(rects[0].center())
+            box = it.mapRectToScene(rects[0])
             seen = view.mapToScene(view.viewport().rect()).boundingRect()
-            x = seen.center().x() if seen.left() <= pt.x() <= seen.right() else pt.x()   # 只在看不到时才横向移动
             self.syncing = True
-            view.centerOn(x, pt.y())
+            view.centerOn(seen.center().x(), box.center().y())     # 竖向居中，横向先不动
+            view.ensureVisible(box, 30, 0)                          # 看不到时只横移到刚好看见，不把行首挤出去
             self.syncing = False
 
     # ---- Word 等 ----

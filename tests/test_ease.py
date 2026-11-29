@@ -93,3 +93,30 @@ def test_scan_banner_offers_install_when_missing(win, tmp_path, monkeypatch):
     monkeypatch.setattr(dialogs, "install_ocr", lambda parent, *a, **k: called.append(parent) or (False, ""))
     win.ocr_install_btn.click()
     assert called == [win]
+
+
+def test_page_view_keeps_its_place_after_reprocess(monkeypatch):
+    """加词重新处理后回到一份 PDF：左右两页的横向位置不能被旧位置推偏（行首被挤出去）。"""
+    from PySide6.QtTest import QTest
+    from chameleon import sample
+    from chameleon.app.layout_view import PageView
+    p, pw = sample.make()
+    w = project.Window(p, pw, "甲", E.Vault.load(p.vault, pw))
+    w.resize(1280, 800)
+    w.show()
+    w.add(sorted(str(f) for f in (p.root / "原件").iterdir()))
+    wait(w)
+    names = [f.name for f in w.files]
+    w.list.setCurrentRow(names.index("审计业务约定书.pdf"))
+    QTest.qWait(100)
+    views = w.layout_view.findChildren(PageView)
+    before = [v.horizontalScrollBar().value() for v in views]
+    w.list.setCurrentRow(names.index("管理层说明.pdf"))
+    w.save_term("公司", "启岳", ("公司", sample.FULL))
+    QTest.qWait(300)
+    wait(w)
+    w.list.setCurrentRow(names.index("审计业务约定书.pdf"))
+    QTest.qWait(100)
+    after = [v.horizontalScrollBar().value() for v in views]
+    assert all(abs(a - b) <= 2 for a, b in zip(after, before)), (before, after)
+    w.close()
