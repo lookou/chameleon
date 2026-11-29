@@ -1,0 +1,42 @@
+# Python / tools
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Build outputs
+build/
+dist/
+
+# Editors / OS
+.DS_Store
+.vscode/
+.idea/
+*.swp
+
+# Secrets: never commit signing keys or certificates
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Real client data must never be committed. The app keeps projects outside
+# the repo; these patterns stop stray copies (tests generate fictional files
+# in temp folders).
+*.enc
+*.pdf
+*.xlsx
+*.xls
+*.csv
+*.docx
+*.doc
+原件/
+待复核/
+可给AI/
+已还原/
+保险库/
+词库.csv
+复核清单*

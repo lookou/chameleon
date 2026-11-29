@@ -1,0 +1,8 @@
+Chameleon — Audit Masking and Restore (审计脱敏与还原)
+Copyright 2026 The Chameleon authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The installers also contain third-party software under their own licenses,
+listed in docs/third-party-licenses.md (included in the installers as
+third-party-licenses.md).

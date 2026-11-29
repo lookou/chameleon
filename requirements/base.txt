@@ -1,0 +1,6 @@
+pypdfium2
+cryptography
+PySide6-Essentials
+openpyxl
+xlrd
+keyring

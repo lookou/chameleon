@@ -1,0 +1,2 @@
+# OCR 组件包签名公钥（每行一个；主程序只装这些密钥签名的组件包）
+Z4UIyBAoeiku2p8ddrY7jkQQ2tyDn4+60bZg7jVVYa8=

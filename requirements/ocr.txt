@@ -1,0 +1,14 @@
+# 只有打 OCR 组件包（packaging/make_ocr_addon.py）或开发识别功能时需要；主程序不需要。
+# rapidocr_onnxruntime 声明依赖 opencv-python（自带一份 Qt，会和 PySide6 冲突），所以单独无依赖安装，改用 headless 版：
+#   pip install --no-deps rapidocr_onnxruntime==1.4.4
+#   pip install --only-binary=:all: -r requirements/ocr.txt
+onnxruntime==1.19.2
+opencv-python-headless==4.10.0.84
+numpy<2.1
+shapely==2.0.6
+pyclipper
+pyyaml
+pillow
+six
+tqdm
+pypdfium2

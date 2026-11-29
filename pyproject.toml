@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chameleon"
+description = "Offline masking and restore of audit documents for use with AI assistants (审计脱敏与还原)"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.9"
+dynamic = ["version", "dependencies"]
+classifiers = [
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Environment :: X11 Applications :: Qt",
+    "Intended Audience :: Financial and Insurance Industry",
+    "Natural Language :: Chinese (Simplified)",
+    "Natural Language :: English",
+]
+
+[project.gui-scripts]
+chameleon = "chameleon.__main__:main"
+
+[tool.setuptools]
+packages = ["chameleon", "chameleon.app"]
+
+[tool.setuptools.package-data]
+chameleon = ["locales/*.json", "app/assets/*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "chameleon.version.VERSION" }
+dependencies = { file = ["requirements/base.txt"] }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]

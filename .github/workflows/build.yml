@@ -1,0 +1,66 @@
+# 可选：推到 GitHub 后手动触发，在云端分别打 Windows、macOS Intel、macOS Apple 芯片三个安装包。
+# 只用代码和虚构数据（自检），不需要也不应上传任何客户文件。
+name: build
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+          - os: macos-15-intel  # Intel
+          - os: macos-15        # Apple 芯片
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: venv
+        shell: bash
+        run: |
+          python -m venv .venv
+          if [ -x .venv/bin/python ]; then PY=.venv/bin/python; else PY=.venv/Scripts/python; fi
+          $PY -m pip install -q --only-binary :all: -r requirements/base.txt -r requirements/build.txt -c packaging/constraints.txt
+          # OCR 组件包用（rapidocr 不带依赖装，避免拉进自带 Qt 的 opencv-python）
+          $PY -m pip install -q --no-deps rapidocr_onnxruntime==1.4.4
+          $PY -m pip install -q --only-binary :all: -r requirements/ocr.txt
+      - name: tests
+        shell: bash
+        run: |
+          if [ -x .venv/bin/python ]; then PY=.venv/bin/python; else PY=.venv/Scripts/python; fi
+          $PY -m pip install -q -r requirements/dev.txt -c packaging/constraints.txt
+          QT_QPA_PLATFORM=offscreen $PY -m pytest -q -x
+      - name: signing key
+        # 仓库 Secrets 里的 OCR_SIGN_KEY（私钥 PEM 全文）；没设就只打主程序，不打 OCR 组件包
+        shell: bash
+        env:
+          KEY: ${{ secrets.OCR_SIGN_KEY }}
+          PASS: ${{ secrets.OCR_SIGN_PASS }}
+        run: |
+          if [ -n "$KEY" ]; then
+            printf '%s\n' "$KEY" > "$RUNNER_TEMP/ocr_sign_key.pem"
+            echo "TUOMIN_SIGN_KEY=$RUNNER_TEMP/ocr_sign_key.pem" >> "$GITHUB_ENV"
+            [ -z "$PASS" ] || echo "TUOMIN_SIGN_PASS=$PASS" >> "$GITHUB_ENV"
+          else
+            echo "SKIP_OCR=1" >> "$GITHUB_ENV"
+          fi
+      - name: build (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          choco install innosetup -y --no-progress
+          .venv\Scripts\python packaging\build_win.py
+      - name: build (macOS)
+        if: runner.os == 'macOS'
+        run: bash packaging/build_mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.os }}
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/*.dmg
+            dist/*.sha256

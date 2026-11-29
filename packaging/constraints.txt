@@ -1,0 +1,10 @@
+# 打包时锁定的版本（与已测试通过的开发环境一致），升级前先跑 pytest 和自检
+PySide6-Essentials==6.9.3
+shiboken6==6.9.3
+pypdfium2==5.11.0
+cryptography==48.0.1
+openpyxl==3.1.5
+xlrd==2.0.2
+keyring==25.7.0
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.10
