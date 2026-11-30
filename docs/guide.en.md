@@ -12,9 +12,13 @@ This guide is for auditors using the app for the first time. No computer skills 
 ## Step 0: Install
 
 **Mac**
-1. Double-click `审计脱敏与还原-<version>-mac-….dmg`.
+1. Double-click the downloaded `Chameleon-<version>-mac-….dmg`.
 2. Drag the app into Applications.
-3. The first time only: in Applications, **right-click the app → Open → Open**. After that, double-click as usual.
+3. The first time you open it, macOS says it can't verify the developer, because the app isn't signed with an Apple Developer ID yet. You only need to do this once:
+   - **macOS 15 or later:** double-click the app once and click **Done** in the message. Then open **System Settings → Privacy & Security**, scroll to the bottom, click **Open Anyway** and enter your Mac password.
+   - **macOS 14 or earlier:** in Applications, **right-click the app → Open → Open**.
+
+   After that, double-click as usual. To see your macOS version, click the Apple menu → **About This Mac**.
 
 **Windows**
 1. Double-click `…-setup.exe` and click Next until done. No administrator rights are needed.
@@ -157,7 +161,7 @@ Click **Settings** at the bottom left of the home page:
 
 Scanned PDFs need text recognition before they can be masked. This feature isn't installed by default because it's large (about 300 MB).
 
-When you need it, click **Install text recognition…** in the scan notice. If the add-on package (`审计脱敏OCR组件-….zip`) is in your Downloads or Desktop folder, the app finds it automatically; just click **Install**. Then click **Recognize this file**. Review recognized text carefully against the original image on the left.
+When you need it, click **Install text recognition…** in the scan notice. If the add-on package (`Chameleon-OCR-addon-….zip`) is in your Downloads or Desktop folder, the app finds it automatically; just click **Install**. Then click **Recognize this file**. Review recognized text carefully against the original image on the left.
 
 ---
 

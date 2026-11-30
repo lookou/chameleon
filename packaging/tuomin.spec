@@ -89,6 +89,6 @@ if MAC:
             "NSHighResolutionCapable": True,
             "NSRequiresAquaSystemAppearance": False,
             "LSApplicationCategoryType": "public.app-category.business",
-            "NSHumanReadableCopyright": "内部工具，全程离线",
+            "NSHumanReadableCopyright": "Copyright 2026 The Chameleon authors. Apache-2.0.",
         },
     )

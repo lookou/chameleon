@@ -7,7 +7,7 @@
 全程离线，不联网。**涉密项目不得导入**：脱敏不等于解密，工具的涉密拦截只是最后一道防线。
 
 ## 界面（脱敏和还原在同一个软件里）
-**普通用户：用安装包。** macOS 打开 `.dmg`，把“审计脱敏与还原”拖进“应用程序”；Windows 运行 `…-setup.exe`（不需要管理员权限）。不需要装 Python，装好后完全离线。打包方法见 [packaging/README.md](packaging/README.md)。
+**普通用户：用安装包。** macOS（12 及以上）打开 `.dmg`，把“审计脱敏与还原”拖进“应用程序”，第一次打开要多做一步（还没有苹果开发者签名），见[使用指南](docs/guide.zh-CN.md)第 0 步；Windows 运行 `…-setup.exe`（不需要管理员权限）。不需要装 Python，装好后完全离线。打包方法见 [packaging/README.md](packaging/README.md)。
 
 开发时也可以从源码运行：见下面“从源码安装”，然后 `python -m chameleon`。界面支持中文和英文（设置 → 语言），加语言见 [README.md](README.md#adding-an-interface-language)。English: [README.md](README.md)
 

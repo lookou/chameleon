@@ -43,7 +43,7 @@ Everything runs on the local computer, and nothing is uploaded. The mapping from
 ## Install
 
 Download the installer for your system from the releases page:
-- **macOS:** open the `.dmg` and drag the app to Applications.
+- **macOS 12 or later:** open the `.dmg` and drag the app to Applications. The app isn't signed with an Apple Developer ID yet, so the first launch needs one extra step; see the [user guide](docs/guide.en.md#step-0-install).
 - **Windows:** run `…-setup.exe`; no administrator rights are needed.
 
 No Python is required, and once installed the app runs fully offline.
