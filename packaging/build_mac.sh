@@ -1,5 +1,5 @@
 #!/bin/bash
-# macOS 打包：生成 dist/审计脱敏与还原.app 和 dist/审计脱敏与还原-版本-mac-架构.dmg
+# macOS 打包：生成 dist/脱敏与还原.app 和 dist/脱敏与还原-版本-mac-架构.dmg
 # 用法：在项目根目录运行  bash packaging/build_mac.sh
 # 需要：.venv（pip install -r requirements/base.txt -r requirements/build.txt -c packaging/constraints.txt）
 set -euo pipefail

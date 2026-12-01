@@ -1,4 +1,4 @@
-# Audit Masking and Restore (审计脱敏与还原)
+# Masking and Restore (脱敏与还原)
 
 An offline desktop tool for auditors who want to use an AI assistant on client documents without giving the AI the client's names, people, amounts or account numbers.
 
@@ -37,7 +37,7 @@ Everything runs on the local computer, and nothing is uploaded. The mapping from
 - **Calculations without sending amounts.** The AI never sees the real amounts, so it is told not to calculate. It writes formulas instead, either `{{= (【金额0003】-【金额0007】)/【金额0003】*100 }}` in text or ordinary cell formulas such as `=C5-C9` in Excel. On restore, the tool substitutes the real amounts and calculates the results, using exact decimal arithmetic. It also lists every calculation, with the real amounts filled in, for the reviewer to check. Only numbers, placeholders, `+ - * /` and brackets are accepted; nothing is executed. If amounts alone don't identify the client, you can instead tick "Keep amounts" and let the AI see them.
 - **Traceability.** For every placeholder you can see its source, the files it appears in, the send batch and how many times it was restored. The activity log contains no original text, so it can go straight into working papers.
 - **Scanned PDFs (optional).** Text recognition is a separate, signed add-on (RapidOCR / PP-OCRv4, about 300 MB). It isn't installed by default, runs only on request and works offline.
-- **Made for non-technical users.** A first-run guide and a fictional sample project to practise on. A plain-language “Next: …” line on every file says what to do. Passwords are remembered in the system keychain by default. There's a large-text option, and text recognition installs with one click when its package is in Downloads.
+- **Made for non-technical users.** No forms or dialogs to start: open a folder (or file) as in VS Code; its name becomes the project name. The only required click is confirming there are no classified files. The audited entity is optional, and the app suggests the company names it found. The password is asked only at the first release and is optional: by default a random key is kept in the system keychain, so restoring works on this computer only. No user name is asked. A “Get started in 3 steps” home page and a fictional sample project to practise on. A plain-language “Next: …” line on every file says what to do. There's a large-text option, and text recognition installs with one click when its package is in Downloads.
 - **Interface languages.** Chinese and English, chosen in Settings → Language. Adding a language needs no code (see below).
 
 ## Install
@@ -103,7 +103,7 @@ See [packaging/README.md](packaging/README.md). The OCR add-on is signed with an
 
 ## Security notes
 
-- The project password encrypts the placeholder mapping. If it is lost, AI answers can no longer be restored.
+- The placeholder mapping is always encrypted. Projects without a password use a random key kept in the system keychain, so they can only be restored on the same computer and user account. Projects with a password can be restored anywhere, but if the password is lost the AI's answers can no longer be restored.
 - Originals, word lists, review lists and restored files are plain text on disk. Keep the data folder on an encrypted disk, not in a cloud-sync folder; the app warns when it looks like one.
 - Placeholders hide names and numbers, but context can still identify a client: industry, unusual events, or real amounts if you turn amount masking off. Review what you send.
 

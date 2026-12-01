@@ -1,4 +1,4 @@
 """版本号只在这里改：界面“关于”、安装包文件名、Windows 安装程序都从这里读。"""
 VERSION = "0.0.1"
-APP_NAME = "审计脱敏与还原"
+APP_NAME = "脱敏与还原"
 APP_ID = "cn.audit.tuomin"

@@ -91,6 +91,7 @@ QFrame#banner_danger QLabel { color: $danger_text; }
 QFrame#banner_success QLabel { color: $success_text; }
 QLabel#note, QLabel#warnbox { background: $warning_soft; color: $warning_text; border: 1px solid $warning; border-radius: 8px; padding: 8px 12px; }
 QLabel#okbox { background: $success_soft; color: $success_text; border: 1px solid $success; border-radius: 8px; padding: 8px 12px; }
+QLabel#stepno { background: $primary_soft; color: $primary_text; border-radius: 14px; font-weight: bold; font-size: 14px; }
 QLabel#banner { background: $danger; color: white; font-size: 15px; font-weight: bold; padding: 12px 16px; border-radius: 10px; }
 
 /* 标签 */

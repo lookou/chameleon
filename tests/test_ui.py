@@ -130,48 +130,20 @@ def test_remove_and_scan(win, tmp_path):
     assert win.results[win.files[0]]["fid"] == "文件0002"
 
 
-def test_open_dialog(tmp_path):
-    d = dialogs.OpenDialog()
-    d.path.setText(str(tmp_path / "新"))
-    d.who.setText("甲")
-    d.full.setText("某某公司")
-    d.pw.setText(PW)
-    d.pw2.setText(PW)
-    d.go()
-    assert "涉密" in d.tip.text()
-    d.safe.setChecked(True)
-    d.go()
-    assert d.result() == 1 and d.result_[0].vault.exists()
-    d2 = dialogs.OpenDialog()
-    d2.path.setText(str(tmp_path / "新"))
-    d2.who.setText("甲")
-    d2.safe.setChecked(True)
-    d2.pw.setText("wrong-password")
-    d2.go()
-    assert "密码错误" in d2.tip.text()
-    d2.path.setText(str(tmp_path / "OneDrive" / "x"))
-    assert "网盘" in d2.tip.text()
-
-
 def test_quick_mode_leaves_no_original_on_disk(tmp_path, monkeypatch):
     for n in ("information", "warning"):
         monkeypatch.setattr(QMessageBox, n, lambda *a: None)
     ans = [QMessageBox.No]
     monkeypatch.setattr(QMessageBox, "question", lambda *a: ans[0])
-    d = dialogs.OpenDialog()
-    d.quick_base = tmp_path / "快速"
-    d.mode.setCurrentIndex(1)
-    assert d.who.text()                 # 不用填，自动用本人
-    d.go()
-    assert "涉密" in d.tip.text()
-    d.safe.setChecked(True)
-    d.go()
-    assert d.result() == 1
-    w = project.Window(*d.result_)
+    p = T.create_quick(tmp_path / "快速")
+    w = project.Window(p, None, "甲", E.Vault(), ready=False)       # 快速处理：直接进窗口，不问密码
     w.show()
     assert w.note.isVisible()
     pdf(tmp_path / "华澄.pdf", LINES)
     drop(w, tmp_path / "华澄.pdf")
+    assert w.state(w.files[0]) == "todo" and not w.results          # 确认不含涉密之前不读文件
+    w.startcard.go()
+    wait(w)
     assert w.state(w.files[0]) == "wait"
     r = w.results[w.files[0]]
     assert "华澄精密" not in w.mask.toPlainText() or r["suspects"]
@@ -186,7 +158,8 @@ def test_quick_mode_leaves_no_original_on_disk(tmp_path, monkeypatch):
     w.release_current()
     w.ai.setPlainText("【公司0001】")
     assert "【" not in w.back.toPlainText()
-    names = [x for x in d.quick_base.rglob("*") if x.is_file()]
+    assert w.gate.isHidden()                                         # 快速处理从不问密码
+    names = [x for x in (tmp_path / "快速").rglob("*") if x.is_file()]
     assert sorted(x.suffix for x in names) == [".jsonl", ".txt", ".txt"]
     for x in names:
         b = x.read_bytes()

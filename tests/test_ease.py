@@ -44,14 +44,16 @@ def test_review_says_what_to_do_next(win, tmp_path):
     assert "交给 AI" in win.guide.text()
 
 
-def test_new_project_remembers_password_by_default(monkeypatch):
+def test_release_gate_defaults_to_no_password(monkeypatch):
     from chameleon.app import keychain
+    from chameleon.app.start import ReleaseGate
     monkeypatch.setattr(keychain, "available", lambda: True)
-    d = dialogs.NewDialog("")
-    assert d.keep_pw.isChecked()
-    monkeypatch.setattr(keychain, "available", lambda: False)
-    d2 = dialogs.NewDialog("")
-    assert not d2.keep_pw.isChecked()
+    g = ReleaseGate()
+    g.open(False, True)
+    assert g.device.isChecked() and not g.device.isHidden() and g.fields.isHidden()
+    monkeypatch.setattr(keychain, "available", lambda: False)          # 没有钥匙串：只能设密码
+    g.open(False, True)
+    assert g.own.isChecked() and g.device.isHidden() and not g.fields.isHidden()
 
 
 def test_large_text_scales_every_font():

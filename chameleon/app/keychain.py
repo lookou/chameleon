@@ -4,7 +4,7 @@
 """
 from pathlib import Path
 
-SERVICE = "审计脱敏与还原"      # 钥匙串里的条目名：是数据，不随界面语言变
+SERVICE = "审计脱敏与还原"      # 钥匙串里的条目名：是数据，不随界面语言和软件名变（改了会丢掉已记住的密码）
 
 
 def _kr():
@@ -99,6 +99,9 @@ def rekey(old_base, new_base):
     return n
 
 
-def forget_all():
+def forget_all(keep=()):
+    """keep：不删的条目（不设密码的项目的本机密钥：删了就再也打不开）。"""
+    keep = set(keep)
     for r in _list():
-        forget(r)
+        if r not in keep:
+            forget(r)

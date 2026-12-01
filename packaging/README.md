@@ -4,8 +4,8 @@
 
 | 平台 | 产物 | 大小（约） |
 |---|---|---|
-| macOS | `dist/审计脱敏与还原-版本-mac-架构.dmg`（拖进“应用程序”） | 33 MB（装好后 86 MB） |
-| Windows | `dist/审计脱敏与还原-版本-win-x64-setup.exe`，另有免安装 zip | 待实测 |
+| macOS | `dist/脱敏与还原-版本-mac-架构.dmg`（拖进“应用程序”） | 33 MB（装好后 86 MB） |
+| Windows | `dist/脱敏与还原-版本-win-x64-setup.exe`，另有免安装 zip | 待实测 |
 
 版本号只在 [version.py](../version.py) 里改。
 
@@ -20,7 +20,7 @@ bash packaging/build_mac.sh
 **签名。** 没有 Apple 开发者证书时只做临时签名，别的 Mac 第一次打开会提示“无法验证开发者”。解决办法：
 - macOS 14 及以前：在“应用程序”里右键点该程序 →“打开”→“打开”；
 - macOS 15 及以后：先双击一次，再到“系统设置 → 隐私与安全性”最下面点“仍要打开”；
-- 或由 IT 执行：`xattr -dr com.apple.quarantine "/Applications/审计脱敏与还原.app"`。
+- 或由 IT 执行：`xattr -dr com.apple.quarantine "/Applications/脱敏与还原.app"`。
 
 有证书时（Apple Developer Program 年费 99 美元）：
 ```bash
@@ -32,7 +32,7 @@ MAC_SIGN_IDENTITY="Developer ID Application: 单位名称 (TEAMID)" MAC_NOTARY_P
 ## Windows
 在一台 Windows 10/11 电脑上（装好 Python 3.9 以上，可选装 [Inno Setup 6](https://jrsoftware.org/isinfo.php)）双击 `packaging\build_win.bat`。
 - 有 Inno Setup：生成 `…-setup.exe`。默认装到当前用户目录，**不需要管理员权限**；可选桌面快捷方式；卸载时不删用户的项目和词库。
-- 没有 Inno Setup：只生成免安装 zip，解压后双击 `审计脱敏与还原.exe`。
+- 没有 Inno Setup：只生成免安装 zip，解压后双击 `脱敏与还原.exe`。
 
 **签名。** 不签名时，第一次运行 Windows SmartScreen 可能提示“已保护你的电脑”，点“更多信息 → 仍要运行”。有代码签名证书时设置 `WIN_SIGN_PFX`、`WIN_SIGN_PASSWORD` 环境变量即可自动签名。
 
@@ -42,8 +42,8 @@ MAC_SIGN_IDENTITY="Developer ID Application: 单位名称 (TEAMID)" MAC_NOTARY_P
 ## 自检
 每次打包都会自动运行打好的程序做一遍自检，任何一项失败都不会生成安装包。用户电脑上也可以自己跑（IT 排查用）：
 ```
-macOS:   "/Applications/审计脱敏与还原.app/Contents/MacOS/审计脱敏与还原" --selftest ~/Desktop/自检.txt
-Windows: "%LOCALAPPDATA%\Programs\审计脱敏与还原\审计脱敏与还原.exe" --selftest %USERPROFILE%\Desktop\自检.txt
+macOS:   "/Applications/脱敏与还原.app/Contents/MacOS/脱敏与还原" --selftest ~/Desktop/自检.txt
+Windows: "%LOCALAPPDATA%\Programs\脱敏与还原\脱敏与还原.exe" --selftest %USERPROFILE%\Desktop\自检.txt
 ```
 自检用虚构数据，在临时文件夹里依次检查：读 PDF、读写 Excel、多进程、映射表加解密、还原、系统钥匙串（只读，不写入）、主窗口。不碰用户的“审计脱敏”文件夹，不联网。
 

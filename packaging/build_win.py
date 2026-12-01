@@ -1,7 +1,7 @@
 """Windows 打包：PyInstaller 生成程序文件夹 → 自检 → Inno Setup 安装程序（没装 Inno Setup 时只出免安装 zip）。
 
 用法（在 Windows 上，项目根目录）：  packaging\\build_win.bat
-结果：dist\\审计脱敏与还原-版本-win-x64-setup.exe 和 dist\\审计脱敏与还原-版本-win-x64-免安装.zip
+结果：dist\\脱敏与还原-版本-win-x64-setup.exe 和 dist\\脱敏与还原-版本-win-x64-免安装.zip
 可选代码签名：设置环境变量 WIN_SIGN_PFX（.pfx 路径）和 WIN_SIGN_PASSWORD，且 signtool 在 PATH 里。
 """
 import hashlib

@@ -1,7 +1,7 @@
 """安装包自检：确认打包后的程序缺不缺组件。全部用虚构数据，在临时文件夹里做，不碰用户的“审计脱敏”文件夹，
 不往系统钥匙串写任何东西，不联网。
 
-用法：  审计脱敏与还原 --selftest [结果文件]
+用法：  脱敏与还原 --selftest [结果文件]
         python -m chameleon --selftest [结果文件]
 退出码 0 表示全部通过。打包后的 Windows 程序没有控制台，所以结果另写一份到文件。
 """
@@ -66,7 +66,7 @@ def run(out=None):
         from PySide6.QtWidgets import QApplication
         app = QApplication.instance() or QApplication(sys.argv[:1])
         from chameleon.version import VERSION
-        lines.append("审计脱敏与还原 %s 自检　%s　%s" % (VERSION, sys.platform, "已打包" if getattr(sys, "frozen", False) else "源码运行"))
+        lines.append("脱敏与还原 %s 自检　%s　%s" % (VERSION, sys.platform, "已打包" if getattr(sys, "frozen", False) else "源码运行"))
 
         from chameleon import engine as E
         from chameleon import restore as R

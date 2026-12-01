@@ -6,6 +6,7 @@ import getpass
 import hashlib
 import json
 import os
+import re
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -85,16 +86,36 @@ class Project:
         self.vault, self.terms_csv = self.root / "保险库" / "map.enc", self.root / "词库.csv"
         self.meta = self.root / "项目.json"
 
+    def info(self):
+        """项目.json：原件位置、是否用本机密钥（不设密码）。"""
+        try:
+            x = json.loads(self.meta.read_text(encoding="utf-8"))
+            return x if isinstance(x, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def set_info(self, **kw):
+        x = self.info()
+        x.update(kw)
+        self.meta.write_text(json.dumps(x, ensure_ascii=False), encoding="utf-8")
+
     def source(self):
         """项目对应的原件位置：一个文件夹或一个文件。"""
-        try:
-            x = json.loads(self.meta.read_text(encoding="utf-8")).get("source")
-        except (OSError, ValueError):
-            return None
+        x = self.info().get("source")
         return Path(x) if x else None
 
     def set_source(self, src):
-        self.meta.write_text(json.dumps({"source": str(src) if src else ""}, ensure_ascii=False), encoding="utf-8")
+        self.set_info(source=str(src) if src else "")
+
+    @property
+    def draft(self):
+        """还没第一次放行：映射表还没落盘（还没设密码或选“不设密码”）。"""
+        return not self.quick and not self.vault.exists()
+
+    @property
+    def device_key(self):
+        """不设密码：映射表用本机钥匙串里的随机密钥加密，只能在这台电脑上还原。"""
+        return self.info().get("key") == "device"
 
     def source_files(self):
         s = self.source()
@@ -121,7 +142,8 @@ class Project:
             return str(f)
 
     def save_vault(self, v, pw):
-        if not self.quick:              # 快速处理：映射表只在内存
+        # 快速处理：映射表只在内存；还没设密码（第一次放行前）也先只在内存
+        if not self.quick and pw is not None:
             v.save(self.vault, pw)
 
     def own_terms(self):
@@ -164,9 +186,51 @@ def projects():
     except (OSError, ValueError):
         pass
     for r in roots:
-        if (r / "保险库" / "map.enc").is_file() and r.resolve() not in seen:
+        ok = (r / "保险库" / "map.enc").is_file() or (r / "项目.json").is_file() and (r / "保险库").is_dir()
+        if ok and r.resolve() not in seen:
             seen.append(r.resolve())
     return [Project(r) for r in seen]
+
+
+SYNC = ("onedrive", "dropbox", "icloud", "mobile documents", "google drive", "googledrive", "坚果云", "nutstore",
+        "百度网盘", "baidunetdisk", "wpsdrive", "wps云盘")
+
+
+def name_for(src):
+    """像 VS Code 一样：文件夹名或文件名（不含扩展名）就是项目名。"""
+    src = Path(src)
+    return re.sub(r'[/\\:*?"<>|]', "_", src.name if src.is_dir() else src.stem).strip(" .") or tr("项目")
+
+
+def project_for(src):
+    """打开一个文件夹或文件：已有对应项目就返回它，否则新建一个（还没设密码的草稿）。不合适时抛 Stop。"""
+    src = Path(src).expanduser()
+    if not src.exists():
+        die(tr("找不到“%s”") % src)
+    src = src.resolve()
+    if E.secret_name(str(src)):
+        die(tr("名称或路径含涉密字样，涉密项目不能使用本工具"))
+    if any(k in str(base()).lower() for k in SYNC):
+        die(tr("项目位置像是网盘同步目录，原文可能被上传。请在“设置 → 存储位置”换一个位置"))
+    if src.is_file() and not wanted(src):
+        die(tr("只支持 PDF、Word（docx）、Excel（xlsx、xlsm、xls）、CSV"))
+    b = base().resolve()
+    if src.is_dir() and (src == b or src in b.parents or b in src.parents):
+        die(tr("这个文件夹是软件保存项目的地方，不能当原件。请打开放原件的文件夹"))
+    for p in projects():
+        s = p.source()
+        if s and s.resolve() == src:
+            return p
+    name = name_for(src)
+    cands = [name, "%s（%s）" % (name, name_for(src.parent))] + ["%s（%d）" % (name, i) for i in range(2, 100)]
+    for n in cands:
+        if not (b / n).exists():
+            break
+    else:
+        die(tr("同名项目太多，请先整理项目列表"))
+    p = create(b / n)
+    p.set_source(src)
+    return p
 
 
 def remember(root):
@@ -271,8 +335,6 @@ def _run(p, pw, files, v, checked, by, progress, cache, ocr=None):
     lib, keep = p.library()
     terms = [(k, f, al) for k, f, al, _ in lib]
     origin = {E.squash(E.normalize(f)): s for _, f, _, s in lib}
-    if not p.own_terms() and not common_terms() and not p.quick:
-        die(tr("词库为空。请在项目词库或公共词库至少填写被审计单位全称和简称"))
     old = {f.stem: f.read_bytes() for f in p.review.glob("文件*.txt")} if p.review.exists() else {}
     clear(p.review)
     if E.secret_name(p.root.resolve().name) or any(E.secret_name(p.key(f)) for f in files):

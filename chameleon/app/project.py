@@ -3,6 +3,7 @@ import datetime
 import hashlib
 import os
 import re
+import secrets
 import traceback
 from pathlib import Path
 
@@ -22,8 +23,9 @@ from chameleon import sheets as S
 from chameleon import tuomin as T
 from chameleon.i18n import tr
 
-from . import icons, theme
-from .widgets import (Banner, ClickLabel, EmptyState, Grid, GridView, Tokens, button, card, chip, hbox, label, titled,
+from . import icons, keychain, theme
+from .start import ReleaseGate, StartCard
+from .widgets import (Banner, ClickLabel, Grid, GridView, Tokens, button, card, chip, hbox, label, titled,
                        toast)
 from .trace_view import TracePage
 from .layout_view import LayoutView, doc_html
@@ -38,7 +40,8 @@ PROMPT = (tr("文中【公司0001】【人员0002】【金额0003】这类带方
              "算式里只用占位符、数字、+ - * / 和括号。还原时软件会代入真实金额算出结果。"
              "如果交回 Excel，请直接写引用单元格的公式（例如 =C5-C9）。"))
 STATE = {"wait": ("●", tr("待复核"), "warning_text"), "done": ("✓", tr("已放行"), "success_text"),
-         "blocked": ("!", tr("无法处理"), "danger_text"), "residual": ("!", tr("有残留，已拦截"), "danger_text"), "new": ("…", tr("处理中"), "text3")}
+         "blocked": ("!", tr("无法处理"), "danger_text"), "residual": ("!", tr("有残留，已拦截"), "danger_text"), "new": ("…", tr("处理中"), "text3"),
+         "todo": ("○", tr("等待开始"), "text3")}
 
 
 class Worker(QThread):
@@ -88,12 +91,14 @@ class OcrWorker(QThread):
 class Window(QMainWindow):
     closed = Signal()
 
-    def __init__(self, p, pw, who, v):
+    def __init__(self, p, pw, who, v, ready=True):
+        """pw 为 None：还没设密码（第一次放行时再问，可以不设）。ready 为 False：等用户确认不含涉密后才开始处理。"""
         super().__init__()
         self.p, self.pw, self.who, self.v = p, pw, who, v
+        self.ready, self.no_entity, self.entity_later, self.gate_release = ready, False, False, False
         self.files, self.results, self.cache, self.worker, self.pending = [], {}, {}, None, False
         self.ocr_cache, self.ocr_worker = O.load_cache(p, pw), None
-        self.setWindowTitle(tr("审计脱敏 · %s") % (tr("快速处理") if p.quick else p.root.name))
+        self.setWindowTitle(tr("脱敏与还原 · %s") % (tr("快速处理") if p.quick else p.root.name))
         self.resize(1320, 840)
         self.setAcceptDrops(True)
         src = p.source()
@@ -206,6 +211,13 @@ class Window(QMainWindow):
         self.meta = label("", "muted", wrap=False)
         self.guide = label("", "guide")        # 这一份文件现在该做什么（给不熟悉电脑的人看）
         self.guide.hide()
+        self.gate = ReleaseGate()               # 第一次放行前缺什么问什么（不弹窗）
+        self.gate.done.connect(self.gate_done)
+        self.gate.cancel.connect(lambda: (self.gate.hide(), self.buttons(), self.fill_entity_banner()))
+        self.b_entity = Banner("info", tr("哪家是被审计单位？"), "", tr("选择…"), self.ask_entity)
+        later = button(tr("以后再说"), self.entity_dismiss, "ghost")
+        self.b_entity.layout().addWidget(later, 0, Qt.AlignVCenter)
+        self.b_entity.hide()
         self.b_stop = Banner("danger", tr("这份文件没有输出"))
         self.b_wm = Banner("warning", tr("有图片水印，文字读不出"), tr("请打开原件看一眼，确认水印不涉密后才能继续。"),
                            tr("已看原件，不涉密"), self.check_wm)
@@ -259,9 +271,11 @@ class Window(QMainWindow):
         self.stack = QStackedWidget()
         self.stack.addWidget(sp)
         self.stack.addWidget(gp)
-        self.stack.addWidget(EmptyState("upload", tr("把原件拖进来"),
-                                        tr("支持 PDF、Word（docx）、Excel（xlsx、xlsm、xls）、CSV，或整个文件夹。\n原件不会被复制或修改。"),
-                                        tr("选择文件"), self.choose))
+        self.startcard = StartCard()           # 还没开始处理：放原件、确认、开始
+        self.startcard.start.connect(self.confirm_start)
+        self.startcard.pick_dir.connect(self.choose_dir)
+        self.startcard.pick_files.connect(self.choose)
+        self.stack.addWidget(self.startcard)
         self.layout_view = LayoutView()
         self.stack.addWidget(self.layout_view)
         # 版面 / 文字：版面看原件的样子和替换位置；文字是实际交给 AI 的内容，可选中文字加词
@@ -296,9 +310,11 @@ class Window(QMainWindow):
             x.setCursor(Qt.PointingHandCursor)
             x.clicked.connect(lambda *_, d=d: self.step(d))
         self.pos_label = label("", "faint", wrap=False)
-        right, rl = card(hbox(self.fname, self.state_chip, self.meta, self.view_seg, stretch_at=3), self.guide, self.b_stop,
-                         self.b_wm, self.b_ocr, self.stack, margins=14, spacing=8)
-        rl.setStretch(5, 1)
+        self.gate.shown.connect(lambda on: self.stack.setVisible(not on))
+        right, rl = card(hbox(self.fname, self.state_chip, self.meta, self.view_seg, stretch_at=3), self.guide, self.gate,
+                         self.b_entity, self.b_stop, self.b_wm, self.b_ocr, self.stack, margins=14, spacing=8)
+        rl.setStretch(rl.indexOf(self.stack), 1)
+        rl.insertStretch(rl.indexOf(self.stack) + 1, 0)      # 预览收起时（第一次放行的卡片）空白放在下面
         rl.addLayout(hbox(self.term_btn, self.copy_btn, self.prev_btn, self.pos_label, self.next_btn, self.ok_btn,
                           stretch_at=2))
         self.inspector = Inspector()
@@ -667,6 +683,104 @@ class Window(QMainWindow):
             d.style().unpolish(d)
             d.style().polish(d)
 
+    def choose_dir(self):
+        d = QFileDialog.getExistingDirectory(self, tr("选择放原件的文件夹"), str(Path.home()))
+        if d:
+            self.add([d])
+
+    # ---- 开始：确认不含涉密（可选填被审计单位） ----
+    def confirm_start(self, full="", alias=()):
+        if not self.files or self.ready:
+            return
+        alias = list(alias)
+        try:
+            if full or alias:
+                self.p.add_term("公司", full or alias[0], alias)
+            self.p.log("open", by=self.who, declared_not_secret=True, new=self.p.draft, quick=self.p.quick,
+                       entity=bool(full or alias))
+        except (T.Stop, OSError) as e:
+            self.startcard.tip.setText(str(e))
+            self.startcard.tip.show()
+            return
+        self.ready = True
+        self.refill()
+        self.start()
+
+    # ---- 被审计单位、密码：到第一次放行时才问 ----
+    def needs(self):
+        """(还缺被审计单位, 还缺密码)"""
+        ent = not (self.no_entity or self.p.info().get("no_entity")
+                   or any(k == "公司" for k, _, _ in self.p.own_terms()) or T.common_terms())
+        return ent, self.pw is None and not self.p.quick
+
+    def entity_names(self):
+        """文件里自动找到的公司名，按出现次数。"""
+        hits = {}
+        for r in self.results.values():
+            for t, n in (r.get("hits") or {}).items():
+                hits[t] = hits.get(t, 0) + n
+        origin = getattr(self.v, "origin", {})
+        toks = [t for t in self.v.by_token if t[1:3] == "公司" and origin.get(t) == "自动识别" and hits.get(t)]
+        return [self.v.by_token[t] for t in sorted(toks, key=lambda t: -hits[t])]
+
+    def fill_entity_banner(self):
+        names = self.entity_names() if self.ready and not self.entity_later and not self.worker else []
+        show = bool(names) and self.needs()[0] and not self.gate.isVisible()
+        if show:
+            self.b_entity.set(tr("哪家是被审计单位？"),
+                              tr("填了以后，漏掉的简称能被发现。文件里找到：%s") % "、".join(names[:3]))
+        self.b_entity.setVisible(show)
+
+    def ask_entity(self):
+        self.gate_release = False
+        self.b_entity.hide()
+        self.gate.open(True, False, self.entity_names(), release=False)
+
+    def entity_dismiss(self):
+        self.entity_later = True
+        self.b_entity.hide()
+
+    def gate_done(self, d):
+        again = False
+        if "entity" in d:
+            if d["entity"] is None:
+                self.no_entity = True
+                if not self.p.quick:
+                    self.p.set_info(no_entity=True)
+            else:
+                full, alias = d["entity"]
+                try:
+                    self.p.add_term("公司", full, alias)
+                except (T.Stop, OSError) as e:
+                    return self.gate.fail(str(e))
+                self.p.log("term_added", by=self.who, kind="公司", entity=True, alias=bool(alias))
+                again = True
+        if "password" in d:
+            pw, device = d["password"], d["password"] is None
+            if device:
+                pw = secrets.token_urlsafe(32)
+                if not keychain.put(self.p.root, pw):
+                    return self.gate.fail(tr("这台电脑的系统钥匙串不能用，请改为设一个密码"))
+                self.p.set_info(key="device")
+            elif d.get("keep"):
+                keychain.put(self.p.root, pw)
+            try:
+                self.p.save_vault(self.v, pw)
+                O.save_cache(self.p, pw, self.ocr_cache)
+            except OSError as e:
+                return self.gate.fail(tr("保存失败：%s") % e)
+            self.pw = pw
+            self.p.log("password_set", by=self.who, device_key=device)
+        self.gate.hide()
+        if again:
+            toast(self, tr("已记下被审计单位，正在重新处理。处理完请再看一眼，然后放行"))
+            self.start()
+        elif self.gate_release:
+            self.gate_release = False
+            self.release_current()
+        else:
+            self.show_current()
+
     def choose(self):
         self.add(QFileDialog.getOpenFileNames(self, tr("选择文件"), "", "PDF、Word、Excel、CSV (*.pdf *.docx *.docm *.doc *.xlsx *.xlsm *.xls *.csv *.PDF *.DOCX *.DOC *.XLSX *.XLS *.CSV)")[0])
 
@@ -699,6 +813,10 @@ class Window(QMainWindow):
 
     # ---- 处理 ----
     def start(self):
+        if not self.ready:                     # 等用户在开始卡片上确认
+            self.refill()
+            self.show_current()
+            return
         if self.worker or self.ocr_worker:
             self.pending = True
             return
@@ -851,7 +969,7 @@ class Window(QMainWindow):
     def state(self, f):
         r = self.results.get(f)
         if not r:
-            return "new"
+            return "new" if self.ready else "todo"
         if r["status"] != "ok":
             return r["status"]
         return "done" if (self.p.out / (r["fid"] + ".txt")).exists() else "wait"
@@ -921,7 +1039,9 @@ class Window(QMainWindow):
         table = bool(r and "sheets" in r)
         for h in self.hints.values():
             h.hide()
-        self.stack.setCurrentIndex(int(table) if self.files else 2)
+        self.stack.setCurrentIndex(int(table) if self.files and self.ready else 2)
+        self.startcard.set_files(self.files, self.ready)
+        self.fill_entity_banner()
         self.sheet.blockSignals(True)
         self.sheet.clear()
         self.sheet.addItems([x["name"] for x in r["sheets"]] if table else [])
@@ -1173,7 +1293,7 @@ class Window(QMainWindow):
         self.copy_btn.setEnabled(idle and s == "done")
         self.copy_btn.setVisible(s == "done")
         self.guide.setText(self.next_step(f, s, sus))
-        self.guide.setVisible(bool(self.guide.text()))
+        self.guide.setVisible(bool(self.guide.text()) and self.gate.isHidden())
         self.term_btn.setEnabled(idle and bool(r))
         self.wm_btn.setEnabled(idle)
         self.remove_btn.setEnabled(idle and bool(f))
@@ -1319,6 +1439,13 @@ class Window(QMainWindow):
         r = self.results[f]
         if r.get("suspects"):
             toast(self, tr("先处理右侧“可能漏掉”的 %d 处：加为简称，或确认不是") % len(r["suspects"]))
+            return
+        ent, need_pw = self.needs()
+        if ent or need_pw:                      # 第一次放行：缺什么问什么，页内完成
+            self.gate_release = True
+            self.b_entity.hide()
+            self.guide.hide()
+            self.gate.open(ent, need_pw, self.entity_names(), release=True)
             return
         try:
             why = T.release(self.p, self.v, self.who, [r["fid"]], {r["fid"]: r["masked"]})[r["fid"]]

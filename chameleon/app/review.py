@@ -15,7 +15,8 @@ from .widgets import Pane, button, chip, label
 KIND_ORDER = ["公司", "单位", "人员", "地址", "项目", "账号", "证件", "电话", "邮箱", "编号", "金额", "其他"]
 NUMERIC = {"金额", "账号", "证件", "电话", "编号"}
 STATE_CHIP = {"wait": (tr("待复核"), "warning"), "done": (tr("已放行"), "success"), "blocked": (tr("无法处理"), "danger"),
-              "residual": (tr("有残留"), "danger"), "new": (tr("处理中"), "neutral")}
+              "residual": (tr("有残留"), "danger"), "new": (tr("处理中"), "neutral"),
+              "todo": (tr("等待开始"), "neutral")}
 
 
 def kind_of(token):

@@ -230,7 +230,7 @@ def cache_path(p):
 
 def load_cache(p, pw):
     f = cache_path(p)
-    if p.quick or not f.is_file():
+    if p.quick or pw is None or not f.is_file():
         return {}
     try:
         blob = f.read_bytes()
@@ -246,7 +246,7 @@ def load_cache(p, pw):
 
 
 def save_cache(p, pw, cache):
-    if p.quick:
+    if p.quick or pw is None:
         return
     data = {k: {str(i): v for i, v in pages.items()} for k, pages in cache.items()}
     tmp = cache_path(p).with_suffix(".tmp")

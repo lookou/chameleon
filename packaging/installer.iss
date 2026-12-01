@@ -1,14 +1,14 @@
 ﻿; Inno Setup 6 安装脚本。由 build_win.py 调用：ISCC /DMyVersion=… /DMyOutput=… /DMySource=… installer.iss
 ; 默认装在当前用户自己的目录，不需要管理员权限；装完不联网、不写注册表以外的系统位置。
-#define MyName "审计脱敏与还原"
+#define MyName "脱敏与还原"
 #ifndef MyVersion
   #define MyVersion "0.0.0"
 #endif
 #ifndef MySource
-  #define MySource "..\dist\审计脱敏与还原"
+  #define MySource "..\dist\脱敏与还原"
 #endif
 #ifndef MyOutput
-  #define MyOutput "审计脱敏与还原-setup"
+  #define MyOutput "脱敏与还原-setup"
 #endif
 
 [Setup]

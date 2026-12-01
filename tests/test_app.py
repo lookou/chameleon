@@ -8,9 +8,10 @@ from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
 from PySide6.QtGui import QDropEvent
 from PySide6.QtWidgets import QMessageBox
 
+from chameleon import engine as E
 from chameleon import tuomin as T
 from PySide6.QtWidgets import QApplication
-from chameleon.app import dialogs, library, project, shell
+from chameleon.app import library, project, shell
 from test_tuomin import LINES, SECRETS, pdf
 from test_ui import PW, app, wait  # noqa: F401
 
@@ -22,18 +23,26 @@ def quiet(monkeypatch):
     monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.Yes)
 
 
-def new_project(src, name=None, full="北京华澄精密制造有限公司", alias="华澄精密，华澄"):
-    d = dialogs.NewDialog(src)
-    if name:
-        d.name.setText(name)
-    d.who.setText("甲")
-    d.full.setText(full)
-    d.alias.setText(alias)
-    d.pw.setText(PW)
-    d.pw2.setText(PW)
-    d.safe.setChecked(True)
-    d.go()
-    return d
+def open_project(h, src, full="北京华澄精密制造有限公司", alias="华澄精密，华澄"):
+    """像用户一样：打开文件夹 → （可选）填被审计单位 → 确认开始。"""
+    h.open_source(src)
+    w = h.win
+    w.startcard.entity.full.setText(full)
+    w.startcard.entity.alias.setText(alias)
+    w.startcard.go()
+    return w
+
+
+def release(w, pw=None):
+    """放行；第一次放行时页内问密码：pw 为 None 用默认“不设密码”，否则设这个密码（不记住）。"""
+    w.release_current()
+    if w.gate.isVisible() or not w.gate.isHidden():
+        if pw:
+            w.gate.own.setChecked(True)
+            w.gate.pw.setText(pw)
+            w.gate.pw2.setText(pw)
+            w.gate.keep.setChecked(False)
+        w.gate.go()
 
 
 def drop(w, *paths):
@@ -63,19 +72,17 @@ def test_folder_project_end_to_end(tmp_path):
 
     h = shell.Home()
     assert h.empty.isVisible() or not h.isVisible()
-    d = new_project(src)
-    assert d.result() == 1, d.tip.text()
-    p = d.result_[0]
-    assert p.root == T.base() / "原件甲" and p.source() == src.resolve()
-    h.launch(d.result_)
-    w = h.win
+    w = open_project(h, src)
+    p = w.p
+    assert p.root == T.base() / "原件甲" and p.source() == src.resolve()     # 文件夹名就是项目名
     wait(w)
     assert [f.name for f in w.files] == ["a.pdf", "b.pdf"]       # 自动载入整个文件夹
     texts = []
     for i in range(2):
         w.list.setCurrentRow(i)
         texts.append(w.mask.toPlainText())
-        w.release_current()
+        release(w, PW)
+    assert p.vault.exists() and not p.device_key
     assert all(w.state(f) == "done" for f in w.files)
     for s in SECRETS + ["明诺"]:
         assert all(s not in t for t in texts), s
@@ -120,42 +127,45 @@ def test_folder_project_end_to_end(tmp_path):
     assert h.isVisible() and h.win is None
     assert h.list.count() == 1 and "已放行 2 份" in h.list.item(0).data(Qt.UserRole + 1)
 
-    # 重新打开：密码对才能进
-    u = dialogs.UnlockDialog(p)
-    u.safe.setChecked(True)
-    u.who.setText("甲")
+    # 重新打开：页内输密码，对了才能进（不弹窗）
+    h.open(p)
+    u = h.unlock
+    assert u is not None and not u.saved
     u.pw.setText("wrong-password")
     u.go()
-    assert "密码错误" in u.tip.text()
+    assert "密码错误" in u.tip.text() and h.win is None
     u.pw.setText(PW)
     u.go()
-    assert u.result() == 1
+    assert h.win is not None and h.unlock is None
+    h.win.close()
     h.close()
 
 
 def test_single_file_project(tmp_path):
     pdf(tmp_path / "合同.pdf", LINES)
     pdf(tmp_path / "别的.pdf", LINES)
-    d = new_project(tmp_path / "合同.pdf")
-    assert d.result() == 1, d.tip.text()
-    assert d.result_[0].root.name == "合同"
-    w = project.Window(*d.result_)
-    wait(w)
-    assert [f.name for f in w.files] == ["合同.pdf"]
+    p = T.project_for(tmp_path / "合同.pdf")
+    assert p.root.name == "合同" and p.draft                  # 文件名（不含扩展名）就是项目名
+    w = project.Window(p, None, "甲", E.Vault(), ready=False)
+    assert [f.name for f in w.files] == ["合同.pdf"] and w.worker is None
     w.close()
 
 
-def test_new_dialog_guards(tmp_path):
+def test_open_source_guards(tmp_path):
     src = tmp_path / "x"
     src.mkdir()
-    assert new_project(src).result() == 1
-    assert "已存在" in new_project(src).tip.text()
-    assert "涉密" in new_project(tmp_path / "机密资料").tip.text()
-    assert "不存在" in new_project(tmp_path / "没有", name="y").tip.text()
+    p = T.project_for(src)
+    assert T.project_for(src).root == p.root                 # 再打开同一个文件夹：同一个项目
+    other = tmp_path / "别处" / "x"
+    other.mkdir(parents=True)
+    assert T.project_for(other).root.name == "x（别处）"      # 同名的另一个文件夹：加上上级文件夹名
+    (tmp_path / "机密资料").mkdir()
+    for bad, why in ((tmp_path / "机密资料", "涉密"), (tmp_path / "没有", "找不到"), (T.base(), "保存项目的地方")):
+        with pytest.raises(T.Stop, match=why):
+            T.project_for(bad)
     (tmp_path / "a.pptx").write_bytes(b"x")
-    assert "只支持" in new_project(tmp_path / "a.pptx").tip.text()
-    d = new_project(T.base(), name="内")                 # 项目会建在原件文件夹里
-    assert "原件文件夹里面" in d.tip.text()
+    with pytest.raises(T.Stop, match="只支持"):
+        T.project_for(tmp_path / "a.pptx")
 
 
 def test_common_dialog_and_home_drop(tmp_path, monkeypatch):
@@ -170,13 +180,13 @@ def test_common_dialog_and_home_drop(tmp_path, monkeypatch):
     h = shell.Home()
     assert "启用 4 个分组" in h.common.sub.text() and h.common.table.rowCount() == 1
     seen = []
-    monkeypatch.setattr(h, "new", lambda src="": seen.append(("new", src)))
+    monkeypatch.setattr(h, "open_source", lambda src="": seen.append(("source", src)))
     monkeypatch.setattr(h, "open", lambda p: seen.append(("open", p.root)))
     h.dropped(tmp_path)
     T.create(tmp_path / "proj").vault.parent.mkdir(exist_ok=True)
     (tmp_path / "proj" / "保险库" / "map.enc").write_bytes(b"x")
     h.dropped(tmp_path / "proj")
-    assert seen == [("new", tmp_path), ("open", tmp_path / "proj")]
+    assert seen == [("source", tmp_path), ("open", tmp_path / "proj")]
 
 
 def test_other_location_listed(tmp_path):

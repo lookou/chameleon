@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "chameleon"
-description = "Offline masking and restore of audit documents for use with AI assistants (审计脱敏与还原)"
+description = "Offline masking and restore of audit documents for use with AI assistants (脱敏与还原)"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.9"

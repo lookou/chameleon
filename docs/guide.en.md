@@ -4,7 +4,7 @@ This guide is for auditors using the app for the first time. No computer skills 
 
 > **Three rules first**
 > 1. **Never use the app for classified projects.** If it finds a classification marking, it stops at once and clears the results.
-> 2. **Keep each project's password safe.** It's needed to restore the AI's answer; if it's lost, nothing can be restored. The app remembers it on this computer by default, but write it down somewhere safe too.
+> 2. **Restore on the computer you masked on.** By default there's no password, and restoring works only on this computer. To restore on another computer, choose “Set a password” at the first release and keep a copy of it somewhere safe.
 > 3. **Only content from the “可给AI” (for AI) step may go to the AI.** Originals and restored files contain the real names; never send them.
 
 ---
@@ -24,7 +24,9 @@ This guide is for auditors using the app for the first time. No computer skills 
 1. Double-click `…-setup.exe` and click Next until done. No administrator rights are needed.
 2. If you see “Windows protected your PC”, click **More info → Run anyway**.
 
-Once installed, the app works fully offline. A short guide appears the first time you open it. To switch the interface to English, go to **Settings → 语言 Language → English** and reopen the app.
+Once installed, the app works fully offline. The first time you open it, the home page shows **Get started in 3 steps**; just follow it, with nothing to fill in. To switch the interface to English, go to **Settings → 语言 Language → English** and reopen the app.
+
+![Get started](images/en/00-get-started.png)
 
 ---
 
@@ -36,18 +38,18 @@ On the home page, click **Sample project (fictional data, for practice)** at the
 
 ---
 
-## Step 2: Create a project
+## Step 2: Open the folder with the originals
 
-One project = one folder (or one file).
+It works like opening a folder in any app: **the folder's name becomes the project name**. There's nothing to name and no password to set.
 
-1. Click **New project**, or simply **drag the folder with the originals into the window**.
-2. Fill in three things:
-   - **Where are the originals**: a folder or a single file. Originals are read-only; they are never copied or changed.
-   - **Audited entity**: full name and short name. These names are always masked.
-   - **Project password**: at least 10 characters, typed twice. “Remember the password on this computer” is ticked by default.
-3. Tick “I confirm: this project contains no classified files” and click **Create and start masking**.
+1. On the home page, click **Open folder…** and choose the folder with the originals, or **drag the folder into the window**. For a single file, click **Open file…**; the file's name becomes the project name.
+2. The project opens straight away and lists the PDF, Word and Excel files. Originals are read-only; they are never copied or changed.
+3. (Optional) Click **Add the audited entity** and type its full name and short name. You can skip this: after processing, the app lists the company names it found, and you choose one with a click.
+4. Click **Confirm no classified files, start masking**.
 
-![New project](images/en/02-new-project.png)
+![After opening a folder](images/en/02-start.png)
+
+Opening the same folder again returns you to the same project.
 
 ---
 
@@ -79,6 +81,12 @@ Select it with the mouse in the middle area and click **Add to word list** at th
 ### 3.3 Release
 
 When everything looks right, click the blue **Confirm N replacements, release** button at the bottom right (shortcut Ctrl+Enter, or Cmd+Enter on a Mac), then click the next file on the left.
+
+**At the first release**, the app asks, on the page, for what's still missing. It asks only once:
+- **How to unlock for restoring:** the default is **No password**, with nothing to remember, but restoring then works only on this computer. To restore on another computer, choose **Set a password**.
+- **Which one is the audited entity** (if you didn't add it at the start): click a name found in the files, or type it. If the files don't belong to one entity, tick the box to skip.
+
+![First release](images/en/05b-first-release.png)
 
 ![Ready to release](images/en/05-review-ready.png)
 
@@ -150,8 +158,9 @@ Click **Records and tracing** at the top right of a project:
 Click **Settings** at the bottom left of the home page:
 - **Text size**: choose **Large** if the text is too small.
 - **语言 Language**: Chinese or English; takes effect after reopening the app.
-- **Your name**: recorded in the activity log (who released what).
-- **Remembered passwords**: see how many are stored, or forget them all.
+- **Remembered passwords**: see how many are stored, or forget them all. Keys for projects without a password are kept.
+
+The activity log records the computer's login name; there's no name to fill in.
 
 ![Settings](images/en/10-settings.png)
 
@@ -168,7 +177,10 @@ When you need it, click **Install text recognition…** in the scan notice. If t
 ## Common questions
 
 **I forgot the project password.**
-If “Remember password” was ticked, the project opens without it on the same computer. Otherwise the AI's answers can't be restored; create a new project and mask the files again.
+By default there's no password to forget: on this computer the project opens with one click. If you set a password and ticked “Remember”, it's filled in on the same computer. Otherwise the AI's answers can't be restored; open the folder again and mask the files again.
+
+**A project without a password won't open on my new computer.**
+Projects without a password can only be restored on the computer and user account that created them. If you need to change computers, choose “Set a password” at the first release next time.
 
 **The AI changed a placeholder (e.g. wrote [公司 0001]).**
 The app recognizes common changes and still restores them, with a note in the check result.

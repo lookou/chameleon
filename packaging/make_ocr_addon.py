@@ -69,7 +69,7 @@ def pack(d, exe, key):
     OUT.parent.mkdir(exist_ok=True)
     OUT.unlink(missing_ok=True)
     O.build_zip(OUT, d, {"version": VERSION, "model": "PP-OCRv4", "platform": PLAT,
-                         "entry": "ocr/" + exe.name, "app": "审计脱敏与还原"}, key)
+                         "entry": "ocr/" + exe.name, "app": "脱敏与还原"}, key)
     h = hashlib.sha256(OUT.read_bytes()).hexdigest()
     (OUT.parent / (OUT.name + ".sha256")).write_text("%s  %s\n" % (h, OUT.name), encoding="utf-8")
     print("组件包：%s（%.0f MB，已签名）\nsha256 %s" % (OUT, OUT.stat().st_size / 1e6, h))

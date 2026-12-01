@@ -7,6 +7,7 @@ Runs off-screen in a temporary folder: it never touches your real data folder, k
 All names, amounts and files in the pictures are fictional (chameleon/sample.py).
 """
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -29,8 +30,7 @@ def shoot(lang):
     out = OUT / lang
     out.mkdir(parents=True, exist_ok=True)
     who = "小王" if lang == "zh" else "Alex"
-    dialogs.settings().setValue("who", who)
-    dialogs.settings().setValue("welcomed", "1")
+    dialogs.me = shell.me = lambda: who            # 截图里不出现这台电脑的登录名
     pretty = "~/审计/2025年报/示例项目" if lang == "zh" else "~/Audit/2025/sample-project"
 
     home = os.environ["TUOMIN_HOME"]
@@ -59,6 +59,13 @@ def shoot(lang):
                 lb.setText(head + "/".join([nice] + tail))
         w.grab().save(str(out / ("%s.png" % name)))
 
+    # 0 第一次打开：三步上手（没有对话框）
+    h0 = shell.Home()
+    h0.resize(*SIZE)
+    h0.show()
+    save(h0, "00-get-started")
+    h0.close()
+
     # 1 首页（有示例项目）
     p, pw = sample.make()
     h = shell.Home()
@@ -67,17 +74,29 @@ def shoot(lang):
     h.refresh()
     save(h, "01-home")
 
-    # 2 新建项目
-    d = dialogs.NewDialog("")
-    d.src.setText(pretty)
-    d.full.setText("杭州启岳智能装备股份有限公司")
-    d.alias.setText("启岳智能")
-    d.pw.setText("example-pass-123")
-    d.pw2.setText("example-pass-123")
-    d.safe.setChecked(True)
-    d.show()
-    save(d, "02-new-project")
-    d.close()
+    # 2 打开文件夹：直接进项目，开始卡片（文件夹名就是项目名）
+    src = Path(tempfile.mkdtemp()) / ("2025年报资料" if lang == "zh" else "2025-annual-report")
+    shutil.copytree(p.root / "原件", src)
+    h.open_source(src)
+    s = h.win
+    s.where.setText(tr("原件：%s") % pretty)
+    s.startcard.toggle_entity()
+    s.startcard.entity.full.setText(sample.FULL)
+    s.startcard.entity.alias.setText("启岳智能")
+    save(s, "02-start")
+
+    # 2b 第一次放行：页内问密码（默认不设）
+    s.startcard.go()
+    settle(s)
+    first = [f.name for f in s.files].index("审计业务约定书.pdf")
+    s.list.setCurrentRow(first)
+    for x in list(s.results[s.files[first]].get("suspects") or []):
+        s.ignore_suspect(x)
+    s.release_current()
+    QTest.qWait(80)
+    save(s, "05b-first-release")
+    s.gate.hide()
+    s.close()
 
     # 3 复核：有“可能漏掉”
     w = project.Window(p, pw, who, E.Vault.load(p.vault, pw))

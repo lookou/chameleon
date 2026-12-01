@@ -269,32 +269,31 @@ def test_restore_is_traced(win):
 
 
 # ---------------------------------------------------------------- 钥匙串、引导
-def test_keychain_remember_and_forget(tmp_path, fake_keychain):
+def test_keychain_remember_and_unlock_page(tmp_path, fake_keychain):
     from chameleon.app import keychain
+    from chameleon.app.start import UnlockPage
     p = T.create(tmp_path / "项目戊")
     p.save_vault(E.Vault(), PW)
-    d = dialogs.UnlockDialog(p)
-    assert not d.pw.text()
+    got = []
+    d = UnlockPage(p)
+    d.opened.connect(got.append)
+    assert not d.pw.text() and not d.saved
     d.pw.setText(PW)
-    d.safe.setChecked(True)
-    d.keep_pw.setChecked(True)
+    d.keep.setChecked(True)
     d.go()
-    assert keychain.get(p.root) == PW and PW not in (p.root / "操作日志.jsonl").read_text(encoding="utf-8")
-    d2 = dialogs.UnlockDialog(p)
-    assert d2.pw.text() == PW and d2.saved
-    d2.keep_pw.setChecked(False)
-    d2.safe.setChecked(True)
+    assert got and keychain.get(p.root) == PW and PW not in (p.root / "操作日志.jsonl").read_text(encoding="utf-8")
+    d2 = UnlockPage(p)                                       # 记住了：只要点一下
+    d2.opened.connect(got.append)
+    assert d2.saved and d2.pw.text() == PW
     d2.go()
+    assert len(got) == 2
+    keychain.forget(p.root)
     assert keychain.get(p.root) == "" and not keychain.remembered()
 
 
-def test_welcome_sets_groups_and_name():
-    w = shell.Welcome()
-    w.boxes["银行"].setChecked(True)
-    w.boxes["军工集团"].setChecked(False)
-    for _ in range(3):
-        w.go(1)
-    w.who.setText("小王")
-    w.go(1)
-    assert L.get("银行").on and not L.get("军工集团").on
-    assert dialogs.me() == "小王" and dialogs.settings().value("welcomed")
+def test_no_name_asked_anywhere():
+    import getpass
+    assert dialogs.me() == getpass.getuser()
+    s = shell.SettingsPage(shell.Home())
+    from PySide6.QtWidgets import QLabel
+    assert not any(x.text() == "你的名字" for x in s.findChildren(QLabel))

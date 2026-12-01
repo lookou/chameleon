@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from chameleon.i18n import tr
 
-APP_DIR = "审计脱敏与还原"
+APP_DIR = "审计脱敏与还原"      # 设置文件夹名：是数据，软件改名后保持不变，否则找不到原来的设置
 CLOUD = ("Mobile Documents", "iCloud", "OneDrive", "Dropbox", "Google Drive", "GoogleDrive", "百度网盘", "BaiduNetdisk",
          "坚果云", "Nutstore", "WPS网盘", "WPS Cloud", "阿里云盘", "aDrive", "Box Sync", "腾讯微云", "Seafile", "Synology Drive")
 

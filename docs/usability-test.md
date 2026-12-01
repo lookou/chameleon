@@ -4,7 +4,7 @@ For the person running the sessions. The task cards (in Chinese) are read aloud 
 
 ## Before each session
 1. Install the latest package (`.dmg` or `…-setup.exe`) on the participant's own computer, or a spare one.
-2. Do **not** open the app first. The participant should see the first-run guide.
+2. Do **not** open the app first. The participant should see the "三步上手" home page as a first-time user would.
 3. Have a blank text file ready to play "the AI". Paste the prepared answer (below) when the participant reaches task 5.
 4. Explain: "We are testing the software, not you. Please think aloud. I won't help unless you're stuck for 2 minutes."
 
@@ -12,10 +12,10 @@ For the person running the sessions. The task cards (in Chinese) are read aloud 
 
 | # | 任务卡 | Success = | Watch for |
 |---|---|---|---|
-| 1 | 第一次打开软件，按引导完成设置。 | Gets to the home page; name filled in. | Reads or skips the guide? Understands built-in word lists? |
+| 1 | 第一次打开软件，把主持人给的文件夹（虚构资料）打开，开始脱敏。 | Opens the folder (button or drag); clicks 确认不含涉密文件，开始脱敏. No form filled in. | Finds 打开文件夹 without help? Understands the folder name became the project name? Fills in the optional entity, or relies on the suggestion? |
 | 2 | 打开“示例项目”，看看软件把哪些内容换掉了。 | Opens the sample project, finds 检测到的内容. | Finds the sample button? Understands left = original, middle = masked? |
 | 3 | 有一个公司简称没被换掉，找出来并处理。 | Adds 启岳 as an alias (加为简称), or via 加入词库. | Notices the 可能漏掉 box? Knows what 简称 means here? |
-| 4 | 四份文件都检查后放行，然后把它们交给 AI。 | All 4 released (2 PDF, 1 Excel, 1 Word); copy or export done; batch recorded. | Hesitation at the release button? Understands why the button is blocked while 可能漏掉 is open? |
+| 4 | 四份文件都检查后放行，然后把它们交给 AI。 | All 4 released (2 PDF, 1 Excel, 1 Word); copy or export done; batch recorded. In a new (non-sample) project, the first release shows the in-page card; the participant keeps 不设密码 or sets one knowingly. | Hesitation at the release button? Understands why the button is blocked while 可能漏掉 is open? Understands "只在这台电脑上还原"? |
 | 5 | AI 给了回答（主持人提供），把它还原成真实名称并保存。 | Restored text saved; notices the unknown placeholder warning. | Finds step ③? Understands the red "编号本项目里没有" message? |
 | 6 | 经理问：“周明远这个名字有没有发给过 AI？”请回答。 | Opens 记录与追溯, searches 周明远, reads the 外发 column. | Finds the trace button? Trusts the answer? |
 | 7 | 把公司常用客户名单（主持人提供 Excel）导入词库。 | Import preview read, imported into a group. | Understands 分组 / 替换 vs 保留? |
