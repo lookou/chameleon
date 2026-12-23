@@ -155,7 +155,9 @@ def shoot(lang):
                   "2. Ask %s to confirm what %s consists of, and check whether trades with %s are related-party.\n"
                   % (pick("公司"), pick("公司", 2), pick("人员"), pick("金额"), "【公司0099】"))
     w.tabs.setCurrentIndex(2)
-    w.ai.setPlainText(answer)
+    QApplication.clipboard().setText(answer)
+    w.paste_answer()                          # 粘贴回答：左右对照，右边是还原后
+    QTest.qWait(150)
     save(w, "08-restore")
 
     # 9 记录与追溯

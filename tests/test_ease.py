@@ -109,16 +109,25 @@ def test_page_view_keeps_its_place_after_reprocess(monkeypatch):
     w.add(sorted(str(f) for f in (p.root / "原件").iterdir()))
     wait(w)
     names = [f.name for f in w.files]
-    w.list.setCurrentRow(names.index("审计业务约定书.pdf"))
-    QTest.qWait(100)
     views = w.layout_view.findChildren(PageView)
-    before = [v.horizontalScrollBar().value() for v in views]
+
+    def settled():                       # 等版面排好（机器忙时适应宽度会晚一点），再读位置
+        last = None
+        for _ in range(40):
+            QTest.qWait(50)
+            now = [v.horizontalScrollBar().value() for v in views]
+            if now == last:
+                return now
+            last = now
+        return last
+
+    w.list.setCurrentRow(names.index("审计业务约定书.pdf"))
+    before = settled()
     w.list.setCurrentRow(names.index("管理层说明.pdf"))
     w.save_term("公司", "启岳", ("公司", sample.FULL))
     QTest.qWait(300)
     wait(w)
     w.list.setCurrentRow(names.index("审计业务约定书.pdf"))
-    QTest.qWait(100)
-    after = [v.horizontalScrollBar().value() for v in views]
+    after = settled()
     assert all(abs(a - b) <= 2 for a, b in zip(after, before)), (before, after)
     w.close()

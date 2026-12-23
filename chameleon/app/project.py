@@ -238,6 +238,7 @@ class Window(QMainWindow):
         self.fname = label("", "h2", wrap=False)
         self.state_chip = chip("", "neutral")
         self.meta = label("", "muted", wrap=False)
+        self.meta.setMinimumWidth(10)           # 窗口窄时先让“文件0002 · 2 页”让位，右边的列表不被挤坏
         self.guide = label("", "footnote")     # 这一份文件现在该做什么（给不熟悉电脑的人看），在底栏
         self.guide.hide()
         self.gate = ReleaseGate()               # 第一次放行前缺什么问什么（不弹窗）
@@ -395,7 +396,7 @@ class Window(QMainWindow):
         page1.addWidget(right)
         page1.addWidget(self.inspector)
         page1.setStretchFactor(1, 1)
-        page1.setSizes([270, 800, 370])
+        page1.setSizes([300, 700, 380])
         page1.setChildrenCollapsible(False)
         for key, fn in (("Ctrl+Return", self.release_current), ("J", lambda: self.step(1)),
                         ("K", lambda: self.step(-1)), ("A", self.add_term)):
@@ -413,14 +414,14 @@ class Window(QMainWindow):
         self.sel_label = label("", "muted", wrap=False)
         g1, gl1 = card(self.give_title, self.give_warn,
                        hbox(button(tr("全选"), lambda: self.check_all(True), "ghost"),
-                            button(tr("全不选"), lambda: self.check_all(False), "ghost"), self.sel_label, stretch_at=2),
-                       self.give_list, margins=12, spacing=8)
-        gl1.setStretch(3, 1)
+                            button(tr("全不选"), lambda: self.check_all(False), "ghost"), stretch_at=2),
+                       self.sel_label, self.give_list, margins=12, spacing=8)
+        gl1.setStretch(4, 1)
         g1.setMinimumWidth(230)
         self.give_preview = Pane()
         self.give_hl = Tokens(self.give_preview.document())
         self.give_info = label("", "faint", wrap=False)
-        g2, gl2 = card(hbox(label(tr("AI 会收到的"), "h2"), self.give_info, stretch_at=1),
+        g2, gl2 = card(hbox(label(tr("AI 会收到的"), "h2", wrap=False), self.give_info, stretch_at=1),
                        label(tr("和复制、外发包里的一模一样：只有编号和脱敏后的内容，没有原文件名。"), "muted"),
                        self.give_preview, margins=12, spacing=8)
         gl2.setStretch(2, 1)
@@ -441,7 +442,7 @@ class Window(QMainWindow):
         g3, l3 = card(label(tr("交给 AI"), "h2"),
                       label(tr("发给 AI 时附上这段话：让 AI 原样保留编号，第 ③ 步才能还原。"), "muted"),
                       self.prompt, hbox(self.prompt_first, button(tr("只复制这段话"), self.copy_prompt, "ghost"), stretch_at=1),
-                      hbox(self.zip_btn, self.outdir_btn, stretch_at=2),
+                      hbox(self.zip_btn, stretch_at=1), hbox(self.outdir_btn, stretch_at=1),   # 分两行：英文也放得下
                       label(tr("外发记录　只记编号、指纹和时间，不记原文"), "h3"), self.send_list,
                       margins=12, spacing=8)
         l3.setStretch(l3.indexOf(self.send_list), 1)
@@ -452,7 +453,7 @@ class Window(QMainWindow):
         for x in (g1, g2, g3):
             page2.addWidget(x)
         page2.setStretchFactor(1, 1)
-        page2.setSizes([280, 760, 380])
+        page2.setSizes([290, 740, 380])
 
         # ---- 第 3 步：还原（同一个映射表）。左：AI 交回的；中：对照；右：还原哪些 ----
         self.rdrop = ClickLabel(tr("拖入 AI 交回的文件\nExcel、Word 或文字文件"), "bigdrop")
@@ -587,7 +588,11 @@ class Window(QMainWindow):
         r3.setSpacing(0)
         r3.addWidget(bar)
         self.foot = QStackedWidget()
-        for row in (hbox(self.guide, self.term_btn, self.copy_btn, self.prev_btn, self.pos_label, self.next_btn, self.ok_btn),
+        guide_box = QWidget()                   # 一句话藏起来时，按钮也不要被拉宽
+        gb = QHBoxLayout(guide_box)
+        gb.setContentsMargins(0, 0, 0, 0)
+        gb.addWidget(self.guide)
+        for row in (hbox(guide_box, self.term_btn, self.copy_btn, self.prev_btn, self.pos_label, self.next_btn, self.ok_btn),
                     hbox(self.give_sum, self.to_restore, self.copyall_btn),
                     hbox(self.r_sum, self.again_btn, self.rdir_btn, self.rsave_btn), QHBoxLayout()):
             w = QWidget()
@@ -611,6 +616,7 @@ class Window(QMainWindow):
         body.addWidget(self.tabs, 1)
         r3.addLayout(body, 1)
         r3.addWidget(footbar)
+        self.tabs.currentChanged.connect(lambda i: footbar.setVisible(i != 3))   # 记录页没有底栏按钮
         self.setCentralWidget(root)
 
         old = [Path(k) if Path(k).is_absolute() else p.src / k for k in v.files.values()]
@@ -1153,8 +1159,8 @@ class Window(QMainWindow):
             it.setHidden(self.filter != "all" and self.filter not in cat and not (keep and f == cur))
             if f == cur:
                 self.list.setCurrentItem(it)
-        for k, t in (("all", tr("全部")), ("wait", tr("待复核")), ("issue", tr("有问题")), ("done", tr("已放行"))):
-            self.filter_btns[k].setText("%s %d" % (t, cats[k]))
+        for k, t in (("all", tr("全部 %d")), ("wait", tr("待复核 %d")), ("issue", tr("有问题 %d")), ("done", tr("已放行 %d"))):
+            self.filter_btns[k].setText(t % cats[k])
         cur_it = self.list.currentItem()
         if not cur_it or cur_it.isHidden():
             vis = [i for i in range(self.list.count()) if not self.list.item(i).isHidden()]

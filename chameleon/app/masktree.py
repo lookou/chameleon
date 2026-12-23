@@ -124,7 +124,7 @@ class MaskTree(QWidget):
         lay.setSpacing(8)
 
         self.search = SearchField(tr("搜索名称或编号"))
-        self.search.setMinimumWidth(110)
+        self.search.setMinimumWidth(100)
         self.search.textChanged.connect(lambda *_: self.apply_filter())
         bar = QHBoxLayout()
         bar.setSpacing(6)
@@ -133,18 +133,16 @@ class MaskTree(QWidget):
             self.add_btn = QToolButton(objectName="treeTool", text=tr("＋ 添加"))
             self.add_btn.clicked.connect(self.toggle_form)
             self.add_btn.setToolTip(tr("输入一个名称，所有文件里都遮住"))
-            self.import_btn = QToolButton(objectName="treeTool", text=tr("导入"))
-            self.import_btn.setPopupMode(QToolButton.InstantPopup)
-            mi = QMenu(self.import_btn)
+            self.io_btn = QToolButton(objectName="treeTool", text=tr("导入/导出"))   # 两个放一个菜单：窄面板也放得下搜索框
+            self.io_btn.setPopupMode(QToolButton.InstantPopup)
+            mi = QMenu(self.io_btn)
             mi.addAction(tr("从文件导入…（CSV 或 Excel：类型,名称,简称…）"), self.import_file.emit)
-            self.import_btn.setMenu(mi)
-            self.export_btn = QToolButton(objectName="treeTool", text=tr("导出"))
-            self.export_btn.setPopupMode(QToolButton.InstantPopup)
-            me = QMenu(self.export_btn)
-            me.addAction(tr("词库（含原文，只留在本机）…"), lambda: self.export.emit("terms"))
-            me.addAction(tr("对照表（不含原文，可以给别人看）…"), lambda: self.export.emit("table"))
-            self.export_btn.setMenu(me)
-            for x in (self.add_btn, self.import_btn, self.export_btn):
+            mi.addSeparator()
+            mi.addAction(tr("导出词库（含原文，只留在本机）…"), lambda: self.export.emit("terms"))
+            mi.addAction(tr("导出对照表（不含原文，可以给别人看）…"), lambda: self.export.emit("table"))
+            self.io_btn.setMenu(mi)
+            self.import_btn = self.export_btn = self.io_btn
+            for x in (self.add_btn, self.io_btn):
                 bar.addWidget(x)
         lay.addLayout(bar)
 

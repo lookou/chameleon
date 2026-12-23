@@ -215,7 +215,7 @@ Projects without a password can only be restored on the computer and user accoun
 **The AI changed a placeholder (e.g. wrote [公司 0001]).**
 The app recognizes common changes and still restores them, with a note in the check result.
 
-**A file shows “Problems” and can't be released.**
+**A file is listed under “Issues” and can't be released.**
 The red notice in the middle explains why (for example an encrypted PDF, a scan, or leftovers). If it can't be fixed, click **Remove** at the bottom left.
 
 **Where is my data stored?**
