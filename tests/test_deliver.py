@@ -100,7 +100,7 @@ def test_restore_flags_unknown_unsent_and_loose(win):
     assert out.count("北京华澄精密制造有限公司") == 2 and "上海远航物流有限公司" in out and "【人员9999】" in out
     assert win.r_bad.isVisible() and "1 个编号本项目里没有" in win.r_bad.title.text()
     assert win.r_unsent.isVisible() and "1 个编号没发给过" in win.r_unsent.title.text()
-    assert "AI 改了格式" in win.r_ok.text() and "9999" in win.warn.text()
+    assert "AI 改了格式" in win.r_ok.text() and any("9999" in win.r_issue.item(i).text() for i in range(win.r_issue.count()))
     assert win.r_issue.count() == 2
     win.goto_issue(win.r_issue.item(1))
     assert win.back.textCursor().selectedText() == "上海远航物流有限公司"

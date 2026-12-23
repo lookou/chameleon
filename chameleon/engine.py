@@ -198,6 +198,11 @@ class Vault:
         self.by_key, self.by_token, self.count, self.files = {}, {}, {}, {}
         self.checked = []          # 已人工确认图片水印的文件
         self.keep_amounts = False  # 保留金额
+        self.methods = {}          # 类型 → 脱敏方式（见 methods.py），没写的用编号
+        self.items = {}            # 占位符 → 单独指定的脱敏方式，优先于类型的方式
+        self.shown = {}            # 文件编号 → 按所选方式写出的内容哈希，放行时核对没被改过
+        self.hold = []             # 还原时不换回原文的类型
+        self._hold_items = {}      # 这次单独勾选的占位符 → 是否不还原（不保存）
         self.ignored = []          # 复核人确认“不是简称”的疑似简称
         self.origin = {}           # 占位符 → 来源（词库分组、自动识别、规则），用于追溯；不含原文
 
@@ -208,6 +213,10 @@ class Vault:
             t = "【%s%04d】" % (kind, self.count[kind])
             self.by_key[k], self.by_token[t] = t, original
         return self.by_key[k]
+
+    def held(self, t):
+        """用户选择不还原的占位符。"""
+        return self._hold_items.get(t, t[1:3] in self.hold)
 
     @staticmethod
     def _key(pw, salt):
@@ -507,11 +516,7 @@ class Masker:
                     break
         return sorted(out)
 
-    def show_amounts(self, text):
-        """保留金额：先按全部替换并查完残留，最后只把金额换回。"""
-        return re.sub(r"【金额\d{4,}】", lambda m: self.v.by_token.get(m.group(), m.group()), text)
-
-    def residual(self, text, table=False, amounts=False):
+    def residual(self, text, table=False):
         """独立复查：去掉占位符后再找词库原文和规则命中。返回类别，不返回原文。"""
         norm = normalize_keep(text)
         plain = TOKEN.sub("\n", norm)
@@ -521,12 +526,6 @@ class Masker:
             norm = re.sub(r"[\t\n]", "\u0001", norm)
             plain = plain.replace("\t", "\n")
         low = squash(TOKEN.sub("\u0001", norm)).lower()
-        if amounts:                     # 允许出现金额；15 位以上和手机号仍按残留处理
-            if table:
-                plain = re.sub(r"(?m)^(?!1[3-9]\d{9}$)[¥$€]?[ ]?\(?-?[\d,]{1,14}(?:\.\d+)?\)?$", "", plain)
-            for kind, r in SIMPLE:
-                if kind == "金额":
-                    plain = r.sub("\u0001", plain)
         bad = set()
         for k in sorted(getattr(self, "keep_words", ()), key=len, reverse=True):   # 保留名称里包含的短词不算残留
             low = low.replace(k, "\u0001")
@@ -551,6 +550,8 @@ def restore(text, vault):
 
     def fn(m):
         t = "【%s%s】" % (m.group(1), m.group(2))
+        if t in vault.by_token and vault.held(t):
+            return m.group()
         if t in vault.by_token:
             return vault.by_token[t]
         unknown.add(t)

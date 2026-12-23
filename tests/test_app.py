@@ -103,7 +103,7 @@ def test_folder_project_end_to_end(tmp_path):
     w.tabs.setCurrentIndex(2)
     w.ai.setPlainText(texts[1] + "\n结论：【人员9999】")
     back = w.back.toPlainText()
-    assert "明诺" in back and "【公司" not in back and "9999" in w.warn.text()
+    assert "明诺" in back and "【公司" not in back and any("9999" in w.r_issue.item(i).text() for i in range(w.r_issue.count()))
     w.save_restore()
     # 同一窗口里还原：拖 AI 返回的文件（在还原页拖入不会当作原件）
     ans = tmp_path / "ai.md"

@@ -75,7 +75,7 @@ def test_drop_shows_result_then_release_copy_restore(win, tmp_path):
     win.copy_current()
     assert "【公司0001】" in QApplication.clipboard().text()
     win.ai.setPlainText("【公司0001】没问题 【人员9999】")
-    assert "北京华澄精密制造有限公司没问题" in win.back.toPlainText() and "9999" in win.warn.text()
+    assert "北京华澄精密制造有限公司没问题" in win.back.toPlainText() and any("9999" in win.r_issue.item(i).text() for i in range(win.r_issue.count()))
     # 补文件后，内容没变的已放行文件保持放行
     pdf(tmp_path / "z.pdf", ["这是另外一份普通的测试文件内容,没有敏感信息,长度足够"])
     drop(win, tmp_path / "z.pdf")

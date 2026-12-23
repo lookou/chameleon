@@ -7,41 +7,57 @@ import secrets
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import (QPoint, QSize, Qt, QThread, QUrl, Signal)
+from PySide6.QtCore import (QPoint, QSize, Qt, QThread, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QKeySequence, QShortcut, QTextCharFormat, QTextCursor)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog,
-                               QFrame, QHBoxLayout, QHeaderView, QListWidget, QListWidgetItem, QMainWindow,
+                               QFrame, QHBoxLayout, QListWidget, QListWidgetItem, QMainWindow,
                                QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSplitter, QStackedWidget,
-                               QTextBrowser, QTextEdit, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+                               QTextBrowser, QTextEdit, QToolButton, QVBoxLayout,
                                QWidget)
 
 from chameleon import engine as E
 from chameleon import lexicon as L
+from chameleon import methods as M
 from chameleon import ocr as O
 from chameleon import restore as R
 from chameleon import sheets as S
 from chameleon import tuomin as T
-from chameleon.i18n import tr
+from chameleon.i18n import kind as kind_name, tr
 
 from . import icons, keychain, theme
+from .masktree import MaskTree, Row
 from .start import ReleaseGate, StartCard
-from .widgets import (Banner, ClickLabel, Grid, GridView, Tokens, button, card, chip, hbox, label, titled,
+from .widgets import (Banner, ClickLabel, Grid, GridView, Pane, Tokens, button, card, chip, hbox, label, titled,
                        toast)
 from .trace_view import TracePage
 from .layout_view import LayoutView, doc_html
 from .review import (STATE_CHIP, FileRow, Inspector, SelPane, TermPopover, category, find_spans, focus_selection,
-                     mark_pane, mask_spans, warn_selections, word_spans)
+                     mark_pane, mask_spans, method_actions, warn_selections, word_spans)
 
-PROMPT = (tr("文中【公司0001】【人员0002】【金额0003】这类带方括号和编号的内容是脱敏占位符。"
-          "请在回答里原样保留它们（括号和编号都不要改），不要翻译、改写、合并，也不要自己编新的编号。")
-          + "\n" +
-          tr("【金额…】代表真实金额，你看不到数值，不要猜测或自己算出结果。需要计算时，把算式写在 {{= }} 里，"
+P_TOKEN = (tr("文中【公司0001】【人员0002】【金额0003】这类带方括号和编号的内容是脱敏占位符。"
+          "请在回答里原样保留它们（括号和编号都不要改），不要翻译、改写、合并，也不要自己编新的编号。"))
+P_AMOUNT = (tr("【金额…】代表真实金额，你看不到数值，不要猜测或自己算出结果。需要计算时，把算式写在 {{= }} 里，"
              "例如：毛利率为 {{= (【金额0003】-【金额0007】)/【金额0003】*100 }}%；"
              "算式里只用占位符、数字、+ - * / 和括号。还原时软件会代入真实金额算出结果。"
              "如果交回 Excel，请直接写引用单元格的公式（例如 =C5-C9）。"))
+PROMPT = P_TOKEN + "\n" + P_AMOUNT
+
+
+def prompt_for(v):
+    """给 AI 的说明，按所选脱敏方式写。"""
+    amount = M.used(v, "金额")
+    every = set().union(*(M.used(v, k) for g in M.GROUPS for k in g))
+    out = [P_TOKEN] + ([P_AMOUNT] if M.TOKEN in amount else [])
+    if M.APPROX in amount:
+        out.append(tr("“约53,000”“不足10”这类金额只是大概数，只能用来判断规模，不要用来做精确计算或核对加总。"))
+    if every & {M.PARTIAL, M.HIDE}:
+        out.append(tr("带 * 号的内容，以及【公司】【人员】这类没有编号的内容，已经隐藏，不要猜测原文；写法相同的不一定是同一个。"))
+    return "\n".join(out)
+
+
 STATE = {"wait": ("●", tr("待复核"), "warning_text"), "done": ("✓", tr("已放行"), "success_text"),
          "blocked": ("!", tr("无法处理"), "danger_text"), "residual": ("!", tr("有残留，已拦截"), "danger_text"), "new": ("…", tr("处理中"), "text3"),
-         "todo": ("○", tr("等待开始"), "text3")}
+         "todo": ("○", tr("等待开始"), "text3"), "stopped": ("!", tr("已停止"), "danger_text")}
 
 
 class Worker(QThread):
@@ -96,6 +112,7 @@ class Window(QMainWindow):
         super().__init__()
         self.p, self.pw, self.who, self.v = p, pw, who, v
         self.ready, self.no_entity, self.entity_later, self.gate_release = ready, False, False, False
+        self.stopped = False                   # 上次处理出错停下了（看上方红色提示）
         self.files, self.results, self.cache, self.worker, self.pending = [], {}, {}, None, False
         self.ocr_cache, self.ocr_worker = O.load_cache(p, pw), None
         self.setWindowTitle(tr("脱敏与还原 · %s") % (tr("快速处理") if p.quick else p.root.name))
@@ -109,11 +126,12 @@ class Window(QMainWindow):
         self.note = label(tr("快速处理：没有完整词库，更容易漏掉公司简称和人名，请逐行核对。映射表只在内存，关闭窗口后不能还原。"
                           "不同单位的文件请分开处理。"), "note")
         self.note.setVisible(p.quick)
-        self.where = label("", "muted", wrap=False)
+        self.where = label("", "faint", wrap=False)
         self.where.setText(self.where.fontMetrics().elidedText(
             tr("原件：%s") % (src or tr("拖入的文件")), Qt.ElideMiddle, 560))
         self.where.setToolTip(str(src or ""))
-        name = label(tr("快速处理") if p.quick else p.root.name, "h2", wrap=False)
+        self.where.setMinimumWidth(60)         # 窗口窄或放大时可以截短，不撑宽窗口
+        name = label(tr("快速处理") if p.quick else p.root.name, "h3", wrap=False)
         self.steps = QButtonGroup(self)
         self.step_btns = []
         segment = QFrame(objectName="segment")
@@ -130,20 +148,33 @@ class Window(QMainWindow):
         self.step_btns[0].setChecked(True)
         bar = QFrame(objectName="topbar")
         tl = QHBoxLayout(bar)
-        tl.setContentsMargins(12, 10, 16, 10)
-        tl.setSpacing(10)
+        tl.setContentsMargins(10, 6, 12, 6)
+        tl.setSpacing(8)
         tl.addWidget(button(tr("项目"), self.close, "ghost", "back"))
-        sep = QFrame(objectName="divider")
-        sep.setFixedWidth(1)
-        sep.setMinimumHeight(28)
-        sep.setStyleSheet("max-height: 28px;")
-        tl.addWidget(sep)
-        info = QVBoxLayout()
-        info.setSpacing(0)
-        info.addWidget(name)
-        info.addWidget(self.where)
-        tl.addLayout(info, 1)
+        tl.addWidget(name)
+        tl.addWidget(self.where, 1)
         tl.addWidget(segment)
+        # 放大缩小：⌘+ / ⌘− / ⌘0
+        zoom = QFrame(objectName="segment")
+        zl = QHBoxLayout(zoom)
+        zl.setContentsMargins(2, 2, 2, 2)
+        zl.setSpacing(0)
+        self.zoom_label = QPushButton(objectName="seg")
+        self.zoom_label.setToolTip(tr("恢复 100%"))
+        self.zoom_label.clicked.connect(lambda: self.set_zoom(1.0))
+        for text, d, tip in (("−", -1, tr("缩小")), (None, 0, ""), ("＋", 1, tr("放大"))):
+            if text is None:
+                zl.addWidget(self.zoom_label)
+                continue
+            b = QPushButton(text, objectName="seg")
+            b.setFixedWidth(28)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda *_, d=d: self.zoom_step(d))
+            zl.addWidget(b)
+        tl.addWidget(zoom)
+        for key, d in (("Ctrl+=", 1), ("Ctrl++", 1), ("Ctrl+-", -1), ("Ctrl+0", 0)):
+            QShortcut(QKeySequence(key), self, lambda d=d: self.zoom_step(d) if d else self.set_zoom(1.0))
+        self.zoom_label.setText("%d%%" % round(theme.zoom * 100))
         self.trace_btn = button(tr("记录与追溯"), lambda: self.tabs.setCurrentIndex(3), "ghost", "list")
         self.trace_btn.setToolTip(tr("替换清单：每个占位符从哪来、在哪些文件、哪次外发\n操作记录：谁、什么时候、对哪份文件做了什么"))
         tl.addWidget(self.trace_btn)
@@ -154,17 +185,13 @@ class Window(QMainWindow):
             b.setToolTip(((b.toolTip() + "\n") if b.toolTip() else "") + tr("快捷键 ") + k.toString(QKeySequence.NativeText))
 
         # ---- 第 1 步：左侧文件列表 ----
-        self.drop = ClickLabel(tr("＋ 添加文件　拖进来或点这里"), "drop")
+        self.drop = ClickLabel(tr("＋ 添加文件　拖进来或点这里"), "dropSlim")
         self.drop.setToolTip(tr("PDF、Word（docx）、Excel（xlsx、xlsm、xls）、CSV，或整个文件夹"))
         self.drop.clicked.connect(self.choose)
-        self.remove_btn = button(tr("移出"), self.remove_current, "ghost", "trash")
-        self.scan_btn = button(tr("重新扫描"), self.scan, "ghost", "refresh")
+        self.remove_btn = button(tr("移出"), self.remove_current, "ghostSmall", "trash")
+        self.scan_btn = button(tr("重新扫描"), self.scan, "ghostSmall", "refresh")
         self.scan_btn.setToolTip(tr("原件文件夹里新增或修改了文件时点这里"))
         self.scan_btn.setVisible(bool(src))
-        self.keep = QCheckBox(tr("不脱敏金额"))
-        self.keep.setToolTip(tr("勾选后结果里是真实金额；名称、编码、账号照样替换"))
-        self.keep.setChecked(v.keep_amounts)
-        self.keep.toggled.connect(self.toggle_keep)
         self.filter = "all"
         self.filters = QButtonGroup(self)
         self.filter_btns = {}
@@ -193,30 +220,31 @@ class Window(QMainWindow):
         self.bar.hide()
         self.busy.hide()
         self.ocr_stop.hide()
-        self.count = label("", "muted")
-        self.files_title = label(tr("文件"), "h2")
+        self.count = label("", "faint", wrap=False)
+        self.files_title = label(tr("文件"), "h3")
         self.list_empty = label(tr("没有符合条件的文件"), "faint")
         self.list_empty.setAlignment(Qt.AlignCenter)
         self.list_empty.hide()
-        left, ll = card(self.files_title, self.done_bar, self.count, fseg, self.drop,
+        self.decide_title = label(tr("要你决定"), "h3")
+        left, ll = card(self.decide_title, hbox(self.files_title, self.count, stretch_at=1), self.done_bar, fseg,
                         hbox(self.busy, self.ocr_stop, stretch_at=1), self.bar, self.list,
-                        self.list_empty, self.keep, hbox(self.scan_btn, self.remove_btn, stretch_at=2), margins=12, spacing=8)
-        ll.setStretch(7, 1)
-        left.setMinimumWidth(270)
-        left.setMaximumWidth(340)
+                        self.list_empty, self.drop, hbox(self.scan_btn, self.remove_btn, stretch_at=2), margins=10, spacing=6)
+        ll.setStretch(ll.indexOf(self.list), 1)
+        left.setMinimumWidth(240)
+        self.left_lay = ll
+        self.where_tok = {}
 
         # ---- 第 1 步：中间对照 ----
         self.fname = label("", "h2", wrap=False)
         self.state_chip = chip("", "neutral")
         self.meta = label("", "muted", wrap=False)
-        self.guide = label("", "guide")        # 这一份文件现在该做什么（给不熟悉电脑的人看）
+        self.guide = label("", "footnote")     # 这一份文件现在该做什么（给不熟悉电脑的人看），在底栏
         self.guide.hide()
         self.gate = ReleaseGate()               # 第一次放行前缺什么问什么（不弹窗）
         self.gate.done.connect(self.gate_done)
         self.gate.cancel.connect(lambda: (self.gate.hide(), self.buttons(), self.fill_entity_banner()))
-        self.b_entity = Banner("info", tr("哪家是被审计单位？"), "", tr("选择…"), self.ask_entity)
-        later = button(tr("以后再说"), self.entity_dismiss, "ghost")
-        self.b_entity.layout().addWidget(later, 0, Qt.AlignVCenter)
+        self.b_entity = Banner("info", tr("哪家是被审计单位？"), "", tr("选择…"), self.ask_entity, below=True)
+        self.b_entity.add_action(button(tr("以后再说"), self.entity_dismiss, "ghost"))
         self.b_entity.hide()
         self.b_stop = Banner("danger", tr("这份文件没有输出"))
         self.b_wm = Banner("warning", tr("有图片水印，文字读不出"), tr("请打开原件看一眼，确认水印不涉密后才能继续。"),
@@ -236,8 +264,10 @@ class Window(QMainWindow):
         for pane in (self.orig, self.mask):
             pane.customContextMenuRequested.connect(lambda pos, w=pane: self.menu(w, pos))
             pane.selected.connect(lambda w=pane: self.show_hint(w))
+            pane.tapped.connect(lambda pos, w=pane: self.tap(w, pos))
             pane.selectionChanged.connect(lambda w=pane: w.textCursor().hasSelection() or self.hints[w].hide())
-            h = QPushButton(tr("＋ 加入词库"), pane.viewport(), objectName="hint")
+            h = QPushButton(tr("＋ 遮住"), pane.viewport(), objectName="hint")
+            h.setToolTip(tr("加入项目词库：所有文件里都遮住"))
             h.setCursor(Qt.PointingHandCursor)
             h.clicked.connect(lambda *_, w=pane: self.add_term(w))
             h.hide()
@@ -258,6 +288,8 @@ class Window(QMainWindow):
             x.horizontalScrollBar().valueChanged.connect(y.horizontalScrollBar().setValue)
             x.customContextMenuRequested.connect(lambda pos, w=x: self.grid_menu(w, pos))
         self.sheet = QComboBox()
+        self.sheet.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.sheet.setMinimumWidth(160)
         self.sheet.currentIndexChanged.connect(lambda *_: self.show_sheet())
         gs = QSplitter()
         gs.setHandleWidth(10)
@@ -297,6 +329,27 @@ class Window(QMainWindow):
             vl.addWidget(b)
             self.view_btns[key] = b
         self.view_btns["layout"].setChecked(True)
+        # 看哪边：AI 版 / 原文 / 左右对照
+        self.side = "both"
+        self.side_seg = QFrame(objectName="segment")
+        sl2 = QHBoxLayout(self.side_seg)
+        sl2.setContentsMargins(2, 2, 2, 2)
+        sl2.setSpacing(0)
+        self.side_btns = {}
+        sg = QButtonGroup(self)
+        for key, text, tip in (("mask", tr("AI 版"), tr("只看交给 AI 的样子；右键一处可换方式或不遮")),
+                               ("orig", tr("原文"), tr("只看原文（只在本机）；选中文字可遮住")),
+                               ("both", tr("左右对照"), tr("原文和 AI 版并排，滚动同步"))):
+            b = QPushButton(text, objectName="seg")
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda *_, k=key: self.set_side(k))
+            sg.addButton(b)
+            sl2.addWidget(b)
+            self.side_btns[key] = b
+        self.side_btns["both"].setChecked(True)
+        self.sides = [sp, gs, self.layout_view.sp, self.layout_view.dp]
         self.term_btn = button(tr("加入词库"), self.add_term, "", "tag")
         self.term_btn.setToolTip(tr("先在左右任一侧选中文字或单元格（快捷键 A）"))
         self.ok_btn = button(tr("复核通过，放行"), self.release_current, "primary", "check")
@@ -311,16 +364,29 @@ class Window(QMainWindow):
             x.clicked.connect(lambda *_, d=d: self.step(d))
         self.pos_label = label("", "faint", wrap=False)
         self.gate.shown.connect(lambda on: self.stack.setVisible(not on))
-        right, rl = card(hbox(self.fname, self.state_chip, self.meta, self.view_seg, stretch_at=3), self.guide, self.gate,
-                         self.b_entity, self.b_stop, self.b_wm, self.b_ocr, self.stack, margins=14, spacing=8)
+        right, rl = card(hbox(self.fname, self.state_chip, self.meta, self.view_seg, self.side_seg, stretch_at=3), self.gate,
+                         self.b_stop, self.b_wm, self.b_ocr, self.stack, margins=10, spacing=6)
         rl.setStretch(rl.indexOf(self.stack), 1)
         rl.insertStretch(rl.indexOf(self.stack) + 1, 0)      # 预览收起时（第一次放行的卡片）空白放在下面
-        rl.addLayout(hbox(self.term_btn, self.copy_btn, self.prev_btn, self.pos_label, self.next_btn, self.ok_btn,
-                          stretch_at=2))
         self.inspector = Inspector()
         self.info = self.inspector.info
-        self.inspector.jump.connect(self.jump)
+        at = ll.indexOf(self.decide_title) + 1
+        ll.insertWidget(at, self.b_entity)
+        ll.insertWidget(at + 1, self.inspector.sus)
+        self.inspector.jump.connect(self.pick_token)
         self.inspector.trace.connect(self.trace_token)
+        t = self.inspector.tree
+        t.toggled.connect(self.tick_items)
+        t.kind_method.connect(lambda k, m: self.set_methods({x: m for g in M.GROUPS if k in g for x in g}))
+        t.context.connect(self.item_menu)
+        t.add.connect(lambda k, x: self.save_term(k, x))
+        t.import_file.connect(self.import_terms)
+        t.export.connect(self.export_terms)
+        self.item_todo = {}                    # 刚勾掉、还没生效的；连着勾几项只重新处理一次
+        self.item_timer = QTimer(self)
+        self.item_timer.setSingleShot(True)
+        self.item_timer.setInterval(700)
+        self.item_timer.timeout.connect(self.apply_items)
         self.inspector.add_suspect.connect(self.add_suspect)
         self.inspector.ignore_suspect.connect(self.ignore_suspect)
         page1 = QSplitter()
@@ -329,7 +395,8 @@ class Window(QMainWindow):
         page1.addWidget(right)
         page1.addWidget(self.inspector)
         page1.setStretchFactor(1, 1)
-        page1.setSizes([300, 900, 320])
+        page1.setSizes([270, 800, 370])
+        page1.setChildrenCollapsible(False)
         for key, fn in (("Ctrl+Return", self.release_current), ("J", lambda: self.step(1)),
                         ("K", lambda: self.step(-1)), ("A", self.add_term)):
             sc = QShortcut(QKeySequence(key), page1, fn)
@@ -337,61 +404,73 @@ class Window(QMainWindow):
         self.order, self.pos, self.ospans, self.after_idle, self.popover = [], -1, {}, None, None
         self.lorder = []
 
-        # ---- 第 2 步：交给 AI（只能交已放行的；每次外发都记批次） ----
+        self.give_sum, self.r_sum = label("", "footnote"), label("", "footnote")      # 底栏的一句话小结
+        # ---- 第 2 步：交给 AI（只能交已放行的；每次外发都记批次）。左：交出哪些；中：AI 会收到的；右：怎么交 ----
         self.give_title = label("", "h2")
         self.give_warn = label("", "warnbox")
         self.give_list = QListWidget(objectName="files")
         self.give_list.itemChanged.connect(lambda *_: self.give_count())
         self.sel_label = label("", "muted", wrap=False)
-        self.copyall_btn = button(tr("复制所选内容"), self.copy_all, "", "copy")
-        self.zip_btn = button(tr("导出外发包…"), self.export_pkg, "primary", "download")
+        g1, gl1 = card(self.give_title, self.give_warn,
+                       hbox(button(tr("全选"), lambda: self.check_all(True), "ghost"),
+                            button(tr("全不选"), lambda: self.check_all(False), "ghost"), self.sel_label, stretch_at=2),
+                       self.give_list, margins=12, spacing=8)
+        gl1.setStretch(3, 1)
+        g1.setMinimumWidth(230)
+        self.give_preview = Pane()
+        self.give_hl = Tokens(self.give_preview.document())
+        self.give_info = label("", "faint", wrap=False)
+        g2, gl2 = card(hbox(label(tr("AI 会收到的"), "h2"), self.give_info, stretch_at=1),
+                       label(tr("和复制、外发包里的一模一样：只有编号和脱敏后的内容，没有原文件名。"), "muted"),
+                       self.give_preview, margins=12, spacing=8)
+        gl2.setStretch(2, 1)
+        self.prompt = QPlainTextEdit(PROMPT)
+        self.prompt_auto = PROMPT
+        self.prompt.setToolTip(tr("可以改；复制和外发包都用这里的文字"))
+        self.prompt.setMinimumHeight(120)
+        self.prompt.textChanged.connect(self.fill_preview)
+        self.prompt_first = QCheckBox(tr("复制时放在最前面"))
+        self.prompt_first.setChecked(True)
+        self.prompt_first.toggled.connect(self.fill_preview)
+        self.copyall_btn = button(tr("复制，去粘贴给 AI"), self.copy_all, "primary", "copy")
+        self.zip_btn = button(tr("导出外发包…"), self.export_pkg, "", "download")
         self.zip_btn.setToolTip(tr("所选文件和给 AI 的说明打成一个 zip，文件名只用编号"))
         self.outdir_btn = button(tr("打开“可给AI”文件夹"), self.open_out, "ghost", "open")
-        g1, _ = card(self.give_title,
-                     label(tr("勾选这次要交给 AI 的文件：复制后粘贴，或导出外发包上传。每次外发都会记一个批次，还原时据此核对。"), "muted"),
-                     self.give_warn,
-                     hbox(button(tr("全选"), lambda: self.check_all(True), "ghost"), button(tr("全不选"), lambda: self.check_all(False), "ghost"),
-                          self.sel_label, stretch_at=2),
-                     self.give_list, hbox(self.outdir_btn, self.copyall_btn, self.zip_btn, stretch_at=1))
-        self.prompt = QPlainTextEdit(PROMPT)
-        self.prompt.setReadOnly(True)
-        self.prompt.setMaximumHeight(170)
-        g2, _ = card(label(tr("发给 AI 时附上这段话"), "h2"),
-                     label(tr("让 AI 原样保留占位符，第 ③ 步才能完整还原。外发包里已包含。"), "muted"),
-                     self.prompt, hbox(button(tr("复制这段话"), self.copy_prompt, "", "copy"), stretch_at=1))
         self.send_list = QListWidget(objectName="files")
-        g3, l3 = card(label(tr("外发记录"), "h2"), label(tr("只记文件编号、内容指纹和时间，不记原文。可放进底稿。"), "muted"),
-                      self.send_list)
-        l3.setStretch(2, 1)
-        side = QWidget()
-        sl = QVBoxLayout(side)
-        sl.setContentsMargins(0, 0, 0, 0)
-        sl.setSpacing(12)
-        sl.addWidget(g2)
-        sl.addWidget(g3, 1)
-        side.setMinimumWidth(340)
-        side.setMaximumWidth(420)
-        page2 = QWidget()
-        p2 = QHBoxLayout(page2)
-        p2.setContentsMargins(0, 0, 0, 0)
-        p2.setSpacing(12)
-        p2.addWidget(g1, 1)
-        p2.addWidget(side)
+        self.to_restore = button(tr("AI 回答了，去还原 →"), lambda: self.step_btns[2].click(), "ghost")
+        g3, l3 = card(label(tr("交给 AI"), "h2"),
+                      label(tr("发给 AI 时附上这段话：让 AI 原样保留编号，第 ③ 步才能还原。"), "muted"),
+                      self.prompt, hbox(self.prompt_first, button(tr("只复制这段话"), self.copy_prompt, "ghost"), stretch_at=1),
+                      hbox(self.zip_btn, self.outdir_btn, stretch_at=2),
+                      label(tr("外发记录　只记编号、指纹和时间，不记原文"), "h3"), self.send_list,
+                      margins=12, spacing=8)
+        l3.setStretch(l3.indexOf(self.send_list), 1)
+        g3.setMinimumWidth(300)
+        page2 = QSplitter()
+        page2.setHandleWidth(12)
+        page2.setChildrenCollapsible(False)
+        for x in (g1, g2, g3):
+            page2.addWidget(x)
+        page2.setStretchFactor(1, 1)
+        page2.setSizes([280, 760, 380])
 
-        # ---- 第 3 步：还原（同一个映射表，不用再选项目、输密码） ----
-        self.rdrop = ClickLabel(tr("＋ 把 AI 返回的文件拖到这里（txt、md、csv、xlsx、docx），或点这里选择　·　文字回答直接粘贴到左下"), "drop")
+        # ---- 第 3 步：还原（同一个映射表）。左：AI 交回的；中：对照；右：还原哪些 ----
+        self.rdrop = ClickLabel(tr("拖入 AI 交回的文件\nExcel、Word 或文字文件"), "bigdrop")
+        self.rdrop.setAlignment(Qt.AlignCenter)
         self.rdrop.clicked.connect(self.pick_restore)
+        self.paste_btn = button(tr("粘贴回答"), self.paste_answer, "primary")
+        self.paste_btn.setToolTip(tr("把剪贴板里 AI 的文字回答放进来（也可以直接在中间粘贴）"))
+        self.rfile_btn = button(tr("选择文件…"), self.pick_restore, "", "upload")
         self.ai, self.back = QPlainTextEdit(), QPlainTextEdit()
-        self.ai.setPlaceholderText(tr("把 AI 的回答粘贴到这里，右边会马上显示还原结果"))
+        self.ai.setPlaceholderText(tr("把 AI 的回答粘贴到这里，旁边会马上显示还原结果"))
         self.back.setPlaceholderText(tr("还原结果"))
         self.back.setReadOnly(True)
-        self.ai.textChanged.connect(self.restore)
+        self.ai.textChanged.connect(self.restore_typed)
         s2 = QSplitter()
         s2.setHandleWidth(10)
         s2.addWidget(titled(tr("AI 的回答"), self.ai))
-        s2.addWidget(titled(tr("还原结果　含原文，勿外传；彩色是还原处"), self.back))
-        self.rfile_btn = button(tr("选择 AI 文件…"), self.pick_restore, "", "upload")
-        self.rsave_btn = button(tr("保存还原结果"), self.save_restore, "primary", "download")
+        s2.addWidget(titled(tr("还原后　含原文，勿外传；彩色是还原处"), self.back))
+        self.rsave_btn = button(tr("保存到“已还原”"), self.save_restore, "primary", "download")
         self.rdir_btn = button(tr("打开“已还原”文件夹"), self.open_restored, "ghost", "open")
         for x in (self.rfile_btn, self.rdir_btn, self.rsave_btn):
             x.setEnabled(not p.quick)          # 快速处理：还原结果不落盘，只能粘贴
@@ -411,6 +490,8 @@ class Window(QMainWindow):
             x.verticalScrollBar().valueChanged.connect(y.verticalScrollBar().setValue)
             x.horizontalScrollBar().valueChanged.connect(y.horizontalScrollBar().setValue)
         self.r_sheet = QComboBox()
+        self.r_sheet.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.r_sheet.setMinimumWidth(160)
         self.r_sheet.currentIndexChanged.connect(lambda *_: self.show_rsheet())
         gs3 = QSplitter()
         gs3.setHandleWidth(10)
@@ -425,31 +506,36 @@ class Window(QMainWindow):
         self.rview.addWidget(s2)
         self.rview.addWidget(ds)
         self.rview.addWidget(gp3)
-        self.r_title = label("", "muted", wrap=False)
+        self.rsides = [s2, ds, gs3]
+        self.rside_seg, self.rside_btns = QFrame(objectName="segment"), {}
+        rl2 = QHBoxLayout(self.rside_seg)
+        rl2.setContentsMargins(2, 2, 2, 2)
+        rl2.setSpacing(0)
+        rg = QButtonGroup(self)
+        for key, text in (("mask", tr("AI 版")), ("orig", tr("还原后")), ("both", tr("左右对照"))):
+            b = QPushButton(text, objectName="seg")
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda *_, k=key: self.set_rside(k))
+            rg.addButton(b)
+            rl2.addWidget(b)
+            self.rside_btns[key] = b
+        self.rside_btns["both"].setChecked(True)
+        self.r_title = label(tr("粘贴的回答"), "h2", wrap=False)
         self.r_text_btn = button(tr("改为粘贴文字"), self.restore_text_mode, "ghost")
-        self.r_head = QWidget()
-        self.r_head.setLayout(hbox(self.r_title, self.r_text_btn, stretch_at=1))
-        self.r_head.hide()
+        self.r_text_btn.hide()
         self.rmode, self.rgrid, self.rocc, self.rpos = "text", [], [], {}
-        left3, r3l = card(self.rdrop, self.r_head, self.rview, hbox(self.rfile_btn, self.rdir_btn, self.rsave_btn, stretch_at=2))
-        r3l.setStretch(2, 1)
+        self.again_btn = button(tr("按新的选择重新生成文件"), self.restore_again, "", "refresh")
+        self.again_btn.hide()
+        self.rpaths = []
+        mid3, m3l = card(hbox(self.r_title, self.r_text_btn, self.rside_seg, stretch_at=1), self.rview, margins=10, spacing=6)
+        m3l.setStretch(1, 1)
         self.r_ok = chip("", "success")
         self.r_bad = Banner("danger", "", tr("这些编号在本项目里不存在，没有还原，原样保留。多半是 AI 改了编号，请对照 AI 原文核对。"))
         self.r_unsent = Banner("warning", "", tr("这些编号属于本项目，但从没发给过 AI。可能是 AI 自己编的，还原出来的名称不一定对，请核对。"))
         self.r_issue = QListWidget(objectName="files")
         self.r_issue.itemClicked.connect(self.goto_issue)
         self.r_issue.setMaximumHeight(140)
-        self.r_list_title = label(tr("还原清单"), "h3")
-        self.r_list = QTreeWidget()
-        self.r_list.setHeaderLabels([tr("占位符"), tr("还原成"), tr("处")])
-        self.r_list.setRootIsDecorated(False)
-        self.r_list.setUniformRowHeights(True)
-        self.r_list.header().setStretchLastSection(False)
-        self.r_list.header().setSectionResizeMode(1, QHeaderView.Stretch)
-        self.r_list.header().setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        self.r_list.header().setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        self.r_list.itemClicked.connect(lambda it, *_: self.rgoto(it.data(0, Qt.UserRole)))
-        self.r_list.setToolTip(tr("点一项跳到它在两边的位置"))
         self.r_calc_title = label(tr("计算结果"), "h3")
         self.r_calc = QListWidget(objectName="files")
         self.r_calc.setWordWrap(True)
@@ -460,23 +546,32 @@ class Window(QMainWindow):
         self.r_calc.setMaximumHeight(240)
         self.rcalcs = []
         self.warn = label("", "muted")
-        self.r_empty = label(tr("粘贴或拖入 AI 的回答后，这里会列出还原了什么、哪些需要核对"), "faint")
+        self.r_empty = label(tr("粘贴或拖入 AI 的回答后，这里会写明还原了多少、哪些需要核对"), "faint")
         self.r_empty.setWordWrap(True)
-        check, cl = card(label(tr("核对结果"), "h2"), self.r_empty, hbox(self.r_ok, stretch_at=1), self.r_bad, self.r_unsent,
-                         self.r_issue, self.r_calc_title, self.r_calc, self.warn, self.r_list_title, self.r_list,
-                         margins=14, spacing=8)
-        cl.setStretch(10, 1)
-        cl.addStretch(0)                  # 清单隐藏时由它占住空白，内容不被拉散
-        check.setMinimumWidth(320)
-        check.setMaximumWidth(400)
-        page3 = QWidget()
-        p3 = QHBoxLayout(page3)
-        p3.setContentsMargins(0, 0, 0, 0)
-        p3.setSpacing(12)
-        p3.addWidget(left3, 1)
-        p3.addWidget(check)
+        left3, cl = card(label(tr("AI 交回的"), "h2"), self.rdrop, hbox(self.paste_btn, self.rfile_btn, stretch_at=2),
+                         label(tr("核对结果"), "h3"), self.r_empty, hbox(self.r_ok, stretch_at=1), self.r_bad, self.r_unsent,
+                         self.r_issue, self.r_calc_title, self.r_calc, self.warn, margins=12, spacing=8)
+        cl.addStretch(1)
+        left3.setMinimumWidth(260)
+        self.rtree = MaskTree("restore")
+        self.rtree.toggled.connect(self.hold_items)
+        self.rtree.picked.connect(self.rgoto)
+        self.r_list_title = label(tr("还原哪些"), "h2")
+        right3, rl3 = card(self.r_list_title, label(tr("去掉勾的保留编号，不换回原文。"), "muted"), self.rtree,
+                           margins=12, spacing=8)
+        rl3.setStretch(2, 1)
+        right3.setMinimumWidth(280)
+        page3 = QSplitter()
+        page3.setHandleWidth(12)
+        page3.setChildrenCollapsible(False)
+        for x in (left3, mid3, right3):
+            page3.addWidget(x)
+        page3.setStretchFactor(1, 1)
+        page3.setSizes([290, 760, 340])
         self.rmarks = []
         self.show_check(None)
+        self.fill_rlist([])
+        self.show_methods()
 
         self.tabs = QStackedWidget()
         self.trace = TracePage(self)
@@ -491,13 +586,31 @@ class Window(QMainWindow):
         r3.setContentsMargins(0, 0, 0, 0)
         r3.setSpacing(0)
         r3.addWidget(bar)
+        self.foot = QStackedWidget()
+        for row in (hbox(self.guide, self.term_btn, self.copy_btn, self.prev_btn, self.pos_label, self.next_btn, self.ok_btn),
+                    hbox(self.give_sum, self.to_restore, self.copyall_btn),
+                    hbox(self.r_sum, self.again_btn, self.rdir_btn, self.rsave_btn), QHBoxLayout()):
+            w = QWidget()
+            row.setStretch(0, 1)                # 左边的一句话占满剩下的宽度
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(8)
+            w.setLayout(row)
+            self.foot.addWidget(w)
+        for x in (self.guide, self.give_sum, self.r_sum):
+            x.setMinimumWidth(120)
+        self.tabs.currentChanged.connect(self.foot.setCurrentIndex)
+        footbar = QFrame(objectName="footbar")
+        fb = QHBoxLayout(footbar)
+        fb.setContentsMargins(14, 7, 14, 7)
+        fb.addWidget(self.foot)
         body = QVBoxLayout()
-        body.setContentsMargins(14, 12, 14, 14)
-        body.setSpacing(10)
+        body.setContentsMargins(10, 10, 10, 10)
+        body.setSpacing(8)
         body.addWidget(self.banner)
         body.addWidget(self.note)
         body.addWidget(self.tabs, 1)
         r3.addLayout(body, 1)
+        r3.addWidget(footbar)
         self.setCentralWidget(root)
 
         old = [Path(k) if Path(k).is_absolute() else p.src / k for k in v.files.values()]
@@ -509,6 +622,16 @@ class Window(QMainWindow):
 
     def scan(self):
         self.add(self.p.source_files())
+
+    def zoom_step(self, d):
+        zs = theme.ZOOMS
+        i = min(range(len(zs)), key=lambda k: abs(zs[k] - theme.zoom))
+        self.set_zoom(zs[max(0, min(len(zs) - 1, i + d))])
+
+    def set_zoom(self, z):
+        z = theme.set_zoom(QApplication.instance(), z)
+        self.zoom_label.setText("%d%%" % round(z * 100))
+        self.fill_tree()                       # 树的行高按字号算
 
     def on_step(self, i):
         if i == 3:                         # 记录与追溯不是步骤：三个步骤都不选中
@@ -549,6 +672,11 @@ class Window(QMainWindow):
         return [(f, self.results[f]["fid"]) for f in self.files if self.state(f) == "done"]
 
     def fill_give(self):
+        if self.prompt.toPlainText() in (self.prompt_auto, ""):     # 用户改过的说明不覆盖
+            self.prompt_auto = prompt_for(self.v)
+            self.prompt.blockSignals(True)
+            self.prompt.setPlainText(self.prompt_auto)
+            self.prompt.blockSignals(False)
         done = self.released()
         n = dict.fromkeys(STATE, 0)
         for f in self.files:
@@ -599,6 +727,29 @@ class Window(QMainWindow):
         self.sel_label.setText(tr("已选 %d / %d 份") % (n, self.give_list.count()))
         for b in (self.copyall_btn, self.zip_btn):
             b.setEnabled(bool(n) and not self.worker)
+        self.fill_preview()
+
+    def prompt_text(self):
+        return self.prompt.toPlainText().strip() or prompt_for(self.v)
+
+    def give_text(self, fids):
+        parts = ["===== %s =====\n%s" % (fid, T.released_text(self.p, fid)) for fid in fids]
+        head = [self.prompt_text()] if self.prompt_first.isChecked() and parts else []
+        return "\n\n".join(head + parts)
+
+    def fill_preview(self):
+        """中间：AI 会收到的文字（说明 + 所选文件），和复制的一样。"""
+        if not hasattr(self, "give_preview"):
+            return
+        fids = self.selected_fids()
+        text = self.give_text(fids)
+        big = len(text) > 200000
+        self.give_preview.setPlainText(text[:200000] + (tr("\n……（太长，只显示前 20 万字；复制和外发包里是完整的）") if big else ""))
+        self.give_info.setText(tr("%d 份 · %d 字") % (len(fids), len(text)) if fids else "")
+        self.give_sum.setText(tr("将交给 AI：%d 份，%d 字。复制后粘贴到 AI 对话框，或导出外发包上传") % (len(fids), len(text))
+                              if fids else tr("先在左边勾选要交给 AI 的文件"))
+        if not fids:
+            self.give_preview.setPlaceholderText(tr("左边勾选文件后，这里显示 AI 会收到的全部文字"))
 
     def check_all(self, on):
         self.give_list.blockSignals(True)
@@ -621,8 +772,7 @@ class Window(QMainWindow):
         fids = self.selected_fids()
         if not fids or self.worker:
             return toast(self, tr("先勾选要交给 AI 的文件"))
-        parts = ["===== %s =====\n%s" % (fid, T.released_text(self.p, fid)) for fid in fids]
-        QApplication.clipboard().setText("\n\n".join(parts))
+        QApplication.clipboard().setText(self.give_text(fids))
         n = self.send(fids, "复制")
         toast(self, tr("已复制 %d 份，可以粘贴给 AI 了　·　外发批次 %d") % (len(fids), n))
 
@@ -637,7 +787,7 @@ class Window(QMainWindow):
             if not dst:
                 return
         try:
-            out = T.export_zip(self.p, fids, dst, PROMPT)
+            out = T.export_zip(self.p, fids, dst, self.prompt_text())
         except OSError as e:
             return QMessageBox.warning(self, tr("外发包"), tr("导出失败：%s") % e)
         self.send(fids, "外发包")
@@ -655,7 +805,7 @@ class Window(QMainWindow):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.p.out)))
 
     def copy_prompt(self):
-        QApplication.clipboard().setText(PROMPT)
+        QApplication.clipboard().setText(self.prompt_text())
         toast(self, tr("已复制提示语"))
 
     # ---- 拖入 ----
@@ -730,6 +880,7 @@ class Window(QMainWindow):
             self.b_entity.set(tr("哪家是被审计单位？"),
                               tr("填了以后，漏掉的简称能被发现。文件里找到：%s") % "、".join(names[:3]))
         self.b_entity.setVisible(show)
+        self.decide_title.setVisible(show or not self.inspector.sus.isHidden())
 
     def ask_entity(self):
         self.gate_release = False
@@ -824,6 +975,7 @@ class Window(QMainWindow):
         if not self.files:
             return
         self.banner.hide()
+        self.stopped = False
         self.bar.setRange(0, 0)
         self.bar.show()
         self.busy.show()
@@ -944,6 +1096,7 @@ class Window(QMainWindow):
         self.busy.hide()
         self.busy.setText(tr("正在处理…"))
         self.refill()
+        self.fill_tree()
         if self.after_idle:
             fn, self.after_idle = self.after_idle, None
             fn()
@@ -956,7 +1109,7 @@ class Window(QMainWindow):
         self.results = dict(zip(self.worker.kw["files"], rs))
 
     def on_failed(self, msg, code):
-        self.results = {}
+        self.results, self.stopped = {}, True
         if code == 3:              # 涉密：清空内存里的原文和列表
             self.files, self.pending = [], False
             self.cache.clear()
@@ -969,7 +1122,7 @@ class Window(QMainWindow):
     def state(self, f):
         r = self.results.get(f)
         if not r:
-            return "new" if self.ready else "todo"
+            return "stopped" if self.stopped else "new" if self.ready else "todo"
         if r["status"] != "ok":
             return r["status"]
         return "done" if (self.p.out / (r["fid"] + ".txt")).exists() else "wait"
@@ -1047,9 +1200,11 @@ class Window(QMainWindow):
         self.sheet.addItems([x["name"] for x in r["sheets"]] if table else [])
         self.sheet.blockSignals(False)
         self.parsed = S.parse(r["masked"]) if table and r["masked"] else []
+        coded = (r.get("shown") or {}).get("coded") if table else None      # 表格按编号版定位，格子和给 AI 的一一对应
+        self.coded = S.parse(coded) if coded else self.parsed
         self.order, self.pos, self.ospans, self.owarn, self.mwarn = [], -1, {}, [], []
         if table:
-            self.order = [(si, ri, ci, m.group()) for si, (_, rows) in enumerate(self.parsed)
+            self.order = [(si, ri, ci, m.group()) for si, (_, rows) in enumerate(self.coded)
                           for ri, row in enumerate(rows) for ci, c in enumerate(row) for m in E.TOKEN.finditer(c)]
         self.show_sheet()
         self.fname.setText(self.fname.fontMetrics().elidedText(f.name, Qt.ElideMiddle, 360) if f else
@@ -1070,7 +1225,7 @@ class Window(QMainWindow):
         else:
             self.otext = "".join("--- 第%d页 ---\n%s\n" % (i, t.strip()) for i, t in enumerate(r["pages"], 1))
             self.ospans = find_spans(self.otext, r)
-            self.order = mask_spans(r["masked"])
+            self.order = mask_spans(r)
             sus = r.get("suspects") or []
             done = [x for xs in self.ospans.values() for x in xs]
             self.owarn = [(a, b) for a, b in word_spans(self.otext, sus)
@@ -1095,7 +1250,8 @@ class Window(QMainWindow):
             self.b_stop.set(tr("这份文件没有输出"), r["reason"])
         self.b_wm.setVisible(bool(r and r.get("need_check")))
         info = self.notes(r) if r else (tr("正在处理，请稍候…") if self.worker else "")
-        self.inspector.show_result(r, self.v, info, s)
+        self.inspector.show_file(r, info, s)
+        self.decide_title.setVisible(not self.b_entity.isHidden() or not self.inspector.sus.isHidden())
         self.pos_label.setText(tr("共 %d 处") % len(self.nav()) if self.nav() else "")
         self.buttons()
 
@@ -1108,6 +1264,8 @@ class Window(QMainWindow):
         lines = []
         if r["status"] != "ok":
             lines.append(tr("没有输出：") + r["reason"])
+        if r.get("shown"):
+            lines.append(tr("不是编号、还原不了：") + tr("、").join("%s %d" % (M.names()[m], x) for m, x in r["shown"]["count"].items()))
         if r["wm"]:
             lines.append(tr("已去除水印：") + "；".join(tr("%s（%d 页）") % x for x in r["wm"]))
         if r["wm_maybe"]:
@@ -1137,12 +1295,12 @@ class Window(QMainWindow):
         left = [[t for t, _ in row] for row in r["sheets"][i]["rows"]] if ok else []
         right = self.parsed[i][1] if ok and i < len(self.parsed) else []
         marks = {}
-        for ri, row in enumerate(right):
+        for ri, row in enumerate(self.coded[i][1] if right else []):
             for ci, c in enumerate(row):
                 m = E.TOKEN.search(c)
                 if m:
                     marks[(ri, ci)] = m.group()[1:3]
-        self.m1, self.m2 = Grid(left, marks), Grid(right)
+        self.m1, self.m2 = Grid(left, marks), Grid(right, marks)
         self.gorig.setModel(self.m1)
         self.gmask.setModel(self.m2)
 
@@ -1151,6 +1309,15 @@ class Window(QMainWindow):
         self.orig.setPlainText(self.otext)
         self.mask.setPlainText(r["masked"])
         self.mwarn = warn_selections(self.mask.document(), word_spans(r["masked"], sus))
+        repl = (r.get("shown") or {}).get("repl", {})
+        for a, b, t in self.order:             # 编号由语法高亮上色，其他写法在这里补上同样的底色
+            if t in repl:
+                s = QTextEdit.ExtraSelection()
+                s.format.setBackground(QColor(theme.entity(t[1:3])))
+                s.cursor = QTextCursor(self.mask.document())
+                s.cursor.setPosition(a)
+                s.cursor.setPosition(b, QTextCursor.KeepAnchor)
+                self.mwarn.append(s)
         mark_pane(self.orig, self.ospans, warn=self.owarn)
         self.mask.setExtraSelections(self.mwarn)
 
@@ -1250,6 +1417,10 @@ class Window(QMainWindow):
     def grid_menu(self, w, pos):
         if w.picked() and not self.worker:
             m = QMenu(self)
+            i = w.currentIndex()
+            for t in self.tokens_in_cell(i.row(), i.column()):
+                method_actions(m, self.v, t, self.set_item)
+            m.addSeparator()
             m.addAction(tr("加入词库…"), lambda: self.add_term(w))
             m.exec(w.viewport().mapToGlobal(pos))
 
@@ -1260,16 +1431,18 @@ class Window(QMainWindow):
         if self.worker or s == "new":
             return tr("正在读取这份文件，请稍候…")
         if s == "wait" and sus:
-            return tr("下一步：先处理右边黄色框里“可能漏掉”的 %d 处 —— 是简称就点“加为简称”，不是就点“不是”。") % sus
+            return tr("下一步：先处理左上角黄色框里“可能漏掉”的 %d 处 —— 是简称就点“加为简称”，不是就点“不是”。") % sus
         if s == "wait":
             return tr("下一步：对照右边列出的替换看一遍（原件上同色标出）。没问题就点右下角蓝色按钮放行；"
-                      "发现漏掉的名称，选中它再点“加入词库”。")
+                      "漏掉的，选中它再点“加入词库”；不用脱敏的，去掉右边的勾。")
         if s == "done":
             left = sum(1 for x in self.files if self.state(x) == "wait")
             return (tr("这份已放行。点左边下一份继续（还剩 %d 份）。") % left if left
                     else tr("全部放行了。下一步：点上方的“② 交给 AI”。"))
         if s in ("blocked", "residual"):
             return tr("这份文件不会交给 AI，原因见下面的提示。处理不了的话，点左下角“移出”。")
+        if s == "stopped":
+            return tr("处理没有完成，原因见上方红色提示。解决后点右下角“重试”。")
         return ""
 
     def buttons(self):
@@ -1279,13 +1452,15 @@ class Window(QMainWindow):
         s = self.state(f) if f else "new"
         sus = len(r.get("suspects") or []) if r and s == "wait" else 0
         n = sum((r.get("hits") or {}).values()) if r else 0
-        self.ok_btn.setEnabled(idle and s == "wait" and not sus)
+        self.ok_btn.setEnabled(idle and (s == "wait" and not sus or s == "stopped"))
         if s == "done":
             self.ok_btn.setText(tr("已放行"))
         elif s == "wait" and sus:
             self.ok_btn.setText(tr("先处理 %d 处可能漏掉") % sus)
         elif s == "wait":
             self.ok_btn.setText(tr("确认 %d 处替换，放行") % n if n else tr("确认无需替换，放行"))
+        elif s == "stopped":
+            self.ok_btn.setText(tr("重试"))
         elif s in ("blocked", "residual"):
             self.ok_btn.setText(tr("无法放行"))
         else:
@@ -1297,7 +1472,7 @@ class Window(QMainWindow):
         self.term_btn.setEnabled(idle and bool(r))
         self.wm_btn.setEnabled(idle)
         self.remove_btn.setEnabled(idle and bool(f))
-        self.keep.setEnabled(idle)
+        self.inspector.tree.setEnabled(idle)
         for x in (self.prev_btn, self.next_btn):
             x.setEnabled(bool(self.nav()))
 
@@ -1310,10 +1485,63 @@ class Window(QMainWindow):
 
     # ---- 操作 ----
     def menu(self, w, pos):
-        if w.textCursor().hasSelection() and not self.worker:
-            m = QMenu(self)
+        c = w.textCursor()
+        if self.worker or not self.current():
+            return
+        a, b = c.selectionStart(), c.selectionEnd()
+        if not c.hasSelection():               # 没选文字：看右键点在哪一处替换上
+            a = w.cursorForPosition(pos).position()
+            b = a + 1
+        m = QMenu(self)
+        for t in self.tokens_at(w, a, b)[:4]:
+            method_actions(m, self.v, t, self.set_item)
+        if c.hasSelection():
+            m.addSeparator()
             m.addAction(tr("加入词库…"), lambda: self.add_term(w))
-            m.exec(w.mapToGlobal(pos))
+        if m.actions():
+            m.exec(w.viewport().mapToGlobal(pos))
+
+    def tap(self, w, pos):
+        """点了一处替换（不是选文字）：弹出它的方式菜单，可以直接改成不遮。"""
+        if self.worker or not self.current():
+            return
+        a = w.cursorForPosition(pos).position()
+        if self.tokens_at(w, a, a + 1):
+            self.menu(w, pos)
+
+    def tokens_at(self, w, a, b):
+        """左右两侧某段文字里有哪些已替换的内容。"""
+        spans = self.order if w is self.mask else [(x, y, t) for t, xs in self.ospans.items() for x, y in xs]
+        return list(dict.fromkeys(t for x, y, t in sorted(spans) if x < b and a < y))
+
+    def tokens_in_cell(self, row, col):
+        cell = (self.sheet.currentIndex(), row, col)
+        return list(dict.fromkeys(x[-1] for x in self.order if x[:3] == cell))
+
+    def set_item(self, t, method):
+        """单独指定一项的脱敏方式（整个项目一样）。稍等一下再重新处理，方便连着改几项。"""
+        self.item_todo[t] = method
+        self.item_timer.start()
+
+    def apply_items(self, run=True):
+        if self.worker and run:
+            self.item_timer.start()
+            return
+        todo = {t: m for t, m in self.item_todo.items() if t in self.v.by_token and M.of_item(self.v, t) != m}
+        self.item_todo = {}
+        self.item_timer.stop()
+        if not todo:
+            return
+        for t, m in todo.items():
+            M.put_item(self.v, t, m)
+        self.p.save_vault(self.v, self.pw)
+        self.p.log("item_method", by=self.who, items=todo)
+        self.show_methods()
+        if run:
+            n = sum(m == M.PLAIN for m in todo.values())
+            toast(self, tr("%d 项不再脱敏，AI 会看到原文；整个项目都一样") % n if n
+                  else tr("已改 %d 项的脱敏方式，整个项目都一样") % len(todo))
+            self.start()
 
     def add_term(self, w=None):
         if self.tabs.currentIndex() != 0:
@@ -1364,7 +1592,7 @@ class Window(QMainWindow):
             self.p.log("suspect_unignored", by=self.who, n=1)
             self.start()
 
-    def save_term(self, kind, text, same=None, common=False):
+    def save_term(self, kind, text, same=None, common=False, method=""):
         if len(text) < 2 or E.TOKEN.search(text):
             toast(self, tr("内容至少 2 个字，且不能包含占位符"))
             return
@@ -1381,6 +1609,10 @@ class Window(QMainWindow):
         except (T.Stop, OSError) as e:
             QMessageBox.warning(self, tr("词库"), tr("保存失败：%s\n词库是否正在 Excel 中打开？") % e)
             return
+        if method and not same:                # 先占好编号，才能单独指定方式
+            key = E.squash(E.normalize(text))
+            M.put_item(self.v, self.v.token(kind, key, key), method)
+            self.show_methods()
         self.p.log("term_added", by=self.who, common=bool(common), alias=bool(same), kind=same[0] if same else kind,
                    group=L.DEFAULT if common else "")
         toast(self, tr("已把“%s”加入%s，正在重新处理") % (text, tr("项目词库和“我的常用”") if common else tr("项目词库")),
@@ -1409,17 +1641,168 @@ class Window(QMainWindow):
                 getattr(self.v, "origin", {}).pop(t, None)
                 for k in [k for k, x in self.v.by_key.items() if x == t]:
                     self.v.by_key.pop(k)
+                self.v.items.pop(t, None)
+        self.show_methods()
         self.p.save_vault(self.v, self.pw)
         self.p.log("term_undo", by=self.who)
         toast(self, tr("已撤销，正在重新处理"))
         self.start()
 
-    def toggle_keep(self, on):
-        if self.worker:
+    def set_methods(self, how, clear=False):
+        clear = clear and bool(self.v.items)
+        if self.worker or (not clear and all(M.of(self.v, k) == m for k, m in how.items())):
             return
-        self.v.keep_amounts = on
+        if clear:
+            self.v.items = {}
+        for k, m in how.items():
+            M.put(self.v, k, m)
+        self.show_methods()
         self.p.save_vault(self.v, self.pw)
         self.start()
+
+    def show_methods(self):
+        self.fill_tree()
+
+    # ---- 会遮住的内容（整个项目） ----
+    def fill_tree(self):
+        hits, repl, where = {}, {}, {}
+        for f in self.files:
+            r = self.results.get(f)
+            if not r or r.get("status") != "ok":
+                continue
+            sh = r.get("shown") or {}
+            repl.update(sh.get("repl", {}))
+            for t, n in list((r.get("hits") or {}).items()) + list(sh.get("plain", {}).items()):
+                hits[t] = hits.get(t, 0) + n
+                where.setdefault(t, f)
+        self.where_tok = where
+        mine = {t for t, s in (getattr(self.v, "origin", {}) or {}).items() if s == "项目词库"}      # 你加的，标“新加”
+        toks = [t for t in self.v.by_token if t in hits or t in mine]
+        groups = {}
+        for t in toks:
+            n, m = hits.get(t, 0), M.of_item(self.v, t)
+            if m == M.PLAIN:
+                sub, tone = tr("不遮 · AI 看到原文"), "off"
+            else:
+                sub, tone = "→ " + (repl.get(t) or (t if m == M.TOKEN else M.show(m, t[1:3], self.v.by_token[t]))), "ok"
+            sub += tr(" · %d 处") % n if n else tr(" · 文中没有")
+            groups.setdefault(t[1:3], []).append(Row(t, self.v.by_token[t], sub, tone, m != M.PLAIN, t in mine, n))
+        order = ["公司", "单位", "人员", "地址", "项目", "账号", "证件", "电话", "邮箱", "网址", "编号", "金额", "其他"]
+        kinds = sorted(groups, key=lambda k: order.index(k) if k in order else 99)
+        rows = [(k, sorted(groups[k], key=lambda x: (-x.n, x.token))) for k in kinds]
+        tree = self.inspector.tree
+        tree.set_rows(rows, {k: M.of(self.v, k) for k in kinds})
+        tree.set_empty(tr("处理完成后，这里列出所有文件里会遮住的内容") if not self.results else tr("没有需要遮住的内容"))
+        total = sum(hits.values())
+        off = sum(1 for _, rs in rows for x in rs if not x.on)
+        self.inspector.sub.setText((tr("%d 项，共 %d 处，整个项目一起生效") % (len(toks), total)
+                                    + (tr("；%d 项不遮") % off if off else "")) if toks else "")
+
+    def tick_items(self, todo):
+        """勾选树里勾上 / 去掉：遮住 / 不遮。"""
+        for t, on in todo.items():
+            if t not in self.v.by_token:
+                continue
+            how = M.of(self.v, t[1:3])
+            self.set_item(t, (M.TOKEN if how == M.PLAIN else how) if on else M.PLAIN)
+
+    def pick_token(self, t):
+        """点了树里一项：跳到它在文中的位置；这份文件里没有就换到有它的那份。"""
+        if not any(x[-1] == t for x in self.nav()):
+            f = self.where_tok.get(t)
+            if f and f != self.current():
+                for i in range(self.list.count()):
+                    it = self.list.item(i)
+                    if Path(it.data(Qt.UserRole)) == f:
+                        it.setHidden(False)
+                        self.list.setCurrentItem(it)
+                        break
+        self.jump(t)
+
+    def item_menu(self, t, at):
+        if self.worker:
+            return
+        m = QMenu(self)
+        method_actions(m, self.v, t, self.set_item)
+        m.addSeparator()
+        m.addAction(tr("追溯 %s：来源、所在文件、外发记录") % t, lambda: self.trace_token(t))
+        m.exec(at)
+
+    def import_terms(self):
+        if self.worker:
+            return
+        f = QFileDialog.getOpenFileName(self, tr("导入词库"), str(Path.home()), tr("词库 (*.csv *.txt *.xlsx)"))[0]
+        if f:
+            self.import_from(f)
+
+    def import_from(self, f):
+        """导入 类型,全称,简称… 的表（导出的词库也能导回来）。已有的跳过，不认识的行跳过。"""
+        try:
+            rows, skipped = L.parse_import(L.read_table(Path(f)))
+        except (L.Error, OSError, ValueError) as e:
+            toast(self, tr("导入失败：%s") % e, ms=6000)
+            return 0
+        have = {E.squash(x).lower() for x in self.v.by_token.values()}
+        have |= {E.squash(x).lower() for _, x, _ in self.p.own_terms()}
+        new = [(k, full, al) for _, k, full, al in rows if E.squash(full).lower() not in have or al]
+        try:
+            for k, full, al in new:
+                self.p.add_term(k, full, al)
+        except (T.Stop, OSError) as e:
+            QMessageBox.warning(self, tr("词库"), tr("保存失败：%s\n词库是否正在 Excel 中打开？") % e)
+            return 0
+        self.p.log("terms_imported", by=self.who, n=len(new), skipped=len(skipped))
+        left = len(rows) - len(new) + len(skipped)
+        toast(self, tr("导入 %d 项") % len(new) + (tr("，跳过 %d 行（已有或格式不对）") % left if left else "")
+              + (tr("，正在重新处理") if new else ""), ms=6000)
+        if new:
+            self.start()
+        return len(new)
+
+    def export_terms(self, what, dst=None):
+        """terms：词库（类型,全称,简称；含原文，下个项目可导入）；table：对照表（编号、类型、方式、处数；不含原文）。"""
+        import csv
+        from chameleon.lexicon import KIND_LIST
+        name = tr("词库_含原文_勿外传.csv") if what == "terms" else tr("对照表_不含原文.csv")
+        if dst is None:
+            dst = QFileDialog.getSaveFileName(self, tr("导出"), str(Path.home() / name), "CSV (*.csv)")[0]
+            if not dst:
+                return None
+        hits = {}
+        for r in self.results.values():
+            for t, n in list((r.get("hits") or {}).items()) + list(((r.get("shown") or {}).get("plain") or {}).items()):
+                hits[t] = hits.get(t, 0) + n
+        try:
+            if what == "terms":
+                rows = [(k, x, list(al)) for k, x, al in self.p.own_terms()]
+                for t, o in self.v.by_token.items():
+                    if t[1:3] in KIND_LIST and M.of_item(self.v, t) != M.PLAIN and len(E.squash(o)) >= 2:
+                        rows = L.merge(rows, t[1:3], E.squash(o), [])
+                L.write_csv(dst, rows)
+                n = len(rows)
+            else:
+                with open(dst, "w", encoding="utf-8-sig", newline="") as fh:
+                    w = csv.writer(fh)
+                    w.writerow([tr("编号"), tr("类型"), tr("方式"), tr("处数")])
+                    for t in self.v.by_token:
+                        if t in hits:
+                            w.writerow([t, kind_name(t[1:3]), M.names()[M.of_item(self.v, t)], hits[t]])
+                n = len(hits)
+        except (OSError, L.Error) as e:
+            QMessageBox.warning(self, tr("导出"), tr("导出失败：%s") % e)
+            return None
+        self.p.log("terms_exported" if what == "terms" else "table_exported", by=self.who, n=n)
+        toast(self, tr("已导出 %d 项：%s") % (n, Path(dst).name) + (tr("（含原文，只留在本机）") if what == "terms" else ""), ms=6000)
+        return Path(dst)
+
+    def set_side(self, k):
+        """AI 版 / 原文 / 左右对照：文字、表格、版面三种视图一起换。"""
+        self.side = k
+        self.side_btns[k].setChecked(True)
+        for sp in self.sides:
+            sp.widget(0).setVisible(k != "mask")
+            sp.widget(1).setVisible(k != "orig")
+        QTimer.singleShot(0, self.layout_view.refit)
 
     def check_wm(self):
         r = self.results.get(self.current())
@@ -1434,9 +1817,15 @@ class Window(QMainWindow):
 
     def release_current(self):
         f = self.current()
+        if f and not self.worker and self.state(f) == "stopped":     # 处理出错停下了：按钮是“重试”
+            self.start()
+            return
         if self.tabs.currentIndex() != 0 or self.worker or not f or self.state(f) != "wait":
             return
         r = self.results[f]
+        if self.item_todo:                     # 刚改的还没生效，先处理完再放行
+            self.apply_items()
+            return
         if r.get("suspects"):
             toast(self, tr("先处理右侧“可能漏掉”的 %d 处：加为简称，或确认不是") % len(r["suspects"]))
             return
@@ -1497,6 +1886,46 @@ class Window(QMainWindow):
         """有外发记录时，按记录核对“没发过的编号”；老项目没有记录则不核对。"""
         return T.sent_tokens(self.p) if T.batches(self.p) else None
 
+    def hold_items(self, todo):
+        """还原哪些：去掉勾的保留编号。"""
+        if self.worker:
+            return
+        for t, on in todo.items():
+            if t in self.v.by_token:
+                self.v._hold_items[t] = not on
+        QTimer.singleShot(0, self.rerestore)
+
+    def set_hold(self, kinds):
+        """整类不还原（命令行和旧项目用；界面上在“还原哪些”里勾）。"""
+        if self.worker:
+            return
+        self.v.hold, self.v._hold_items = list(kinds), {}
+        self.p.save_vault(self.v, self.pw)
+        self.rerestore()
+
+    def paste_answer(self):
+        t = QApplication.clipboard().text()
+        if not t.strip():
+            return toast(self, tr("剪贴板是空的：先在 AI 那里复制它的回答"))
+        self.set_rside("both")
+        self.ai.setPlainText(t)
+
+    def set_rside(self, k):
+        self.rside_btns[k].setChecked(True)
+        for sp in self.rsides:
+            sp.widget(0).setVisible(k != "orig")
+            sp.widget(1).setVisible(k != "mask")
+
+    def rerestore(self):
+        """选择变了：粘贴的文字马上重算；已经存成文件的，等用户点按钮再另存一份。"""
+        if self.rpaths:
+            self.again_btn.show()
+            return
+        self.restore()
+
+    def restore_again(self):
+        self.restore_files(self.rpaths)
+
     def restore(self):
         if self.worker:
             self.warn.setText(tr("正在处理文件，完成后再改动一下文字即可还原。"))
@@ -1507,7 +1936,8 @@ class Window(QMainWindow):
         self.rmarks = marks
         self.rmode, self.rpos = "text", {}
         self.rview.setCurrentIndex(0)
-        self.r_head.hide()
+        self.r_title.setText(tr("粘贴的回答"))
+        self.r_text_btn.hide()
         self.rsave_btn.setEnabled(not self.p.quick)
         self.fill_rlist([(m[3], m[4]) for m in marks])
         sels = []
@@ -1517,6 +1947,8 @@ class Window(QMainWindow):
             if st == "unknown":
                 f.setBackground(QColor(theme.c("danger_soft")))
                 f.setForeground(QColor(theme.c("danger_text")))
+            elif st == "held":
+                f.setForeground(QColor(theme.c("text3")))
             else:
                 f.setBackground(QColor(theme.entity(kind)))
                 if st == "unsent":
@@ -1586,10 +2018,10 @@ class Window(QMainWindow):
         self.r_issue.setFixedHeight(min(140, self.r_issue.sizeHintForRow(0) * self.r_issue.count() + 8)
                                     if self.r_issue.count() else 0)
         msg = []
-        if not s["n"] and not s["unknown"]:
+        if s["held"]:
+            msg.append(tr("按你的选择，%d 个编号没有还原") % len(s["held"]))
+        if not s["n"] and not s["unknown"] and not s["held"]:
             msg.append(tr("没有找到本项目的占位符，请确认是本项目的 AI 回答"))
-        if s["unknown"]:
-            msg.append(tr("不存在的占位符：") + " ".join(s["unknown"][:10]))
         if self.sent_set() is None:
             msg.append(tr("这个项目还没有外发记录，无法核对哪些编号发给过 AI"))
         self.warn.setText("\n".join(msg + list(lines)))
@@ -1635,29 +2067,33 @@ class Window(QMainWindow):
 
     # ---- 还原：同格式对照和还原清单 ----
     def fill_rlist(self, occ):
-        """occ：[(占位符, 状态)]，按出现顺序。"""
-        self.r_list.clear()
+        """occ：[(占位符, 状态)]，按出现顺序。本项目没有的编号不在这里（见左边红色提示）。"""
         count, state = {}, {}
         for t, st in occ:
             count[t] = count.get(t, 0) + 1
             state[t] = st
+        groups = {}
         for t in count:
             st = state[t]
-            val = self.v.by_token.get(t, "") if self.v else ""
-            it = QTreeWidgetItem([t, val if st != "unknown" else tr("（本项目没有，未还原）"), str(count[t])])
-            it.setData(0, Qt.UserRole, t)
-            color = {"unknown": "danger_text", "unsent": "warning_text"}.get(st)
-            if color:
-                for k in range(3):
-                    it.setForeground(k, QColor(theme.c(color)))
-                it.setToolTip(1, tr("本项目里没有这个编号") if st == "unknown" else tr("这个编号没发给过 AI，请核对"))
+            if st == "unknown" or t not in self.v.by_token:
+                continue
+            if st == "held":
+                sub, tone = tr("保持编号，不还原"), "keep"
             else:
-                it.setBackground(0, QColor(theme.entity(t[1:3])))
-            self.r_list.addTopLevelItem(it)
-        has = bool(count)
-        self.r_list.setVisible(has)
-        self.r_list_title.setVisible(has)
-        self.r_list_title.setText(tr("还原清单　%d 项，%d 处") % (len(count), sum(count.values())))
+                sub = "→ " + self.v.by_token[t].replace("\n", " ")
+                tone = "warn" if st == "unsent" else "ok"
+                if st == "unsent":
+                    sub += tr(" · 没发给过 AI，请核对")
+            groups.setdefault(t[1:3], []).append(Row(t, t, sub + tr(" · %d 处") % count[t], tone, st != "held", n=count[t]))
+        order = ["公司", "单位", "人员", "地址", "项目", "账号", "证件", "电话", "邮箱", "网址", "编号", "金额", "其他"]
+        self.rtree.set_rows([(k, groups[k]) for k in sorted(groups, key=lambda k: order.index(k) if k in order else 99)])
+        self.rtree.set_empty(tr("拖入或粘贴 AI 的回答后，这里列出认出的编号；去掉勾的保留编号"))
+        n = sum(len(x) for x in groups.values())
+        on = sum(r.on for x in groups.values() for r in x)
+        self.r_list_title.setText(tr("还原哪些　%d / %d") % (on, n) if n else tr("还原哪些"))
+        bad = len({t for t, st in occ if st == "unknown"})
+        self.r_sum.setText(tr("认出 %d 个编号：还原 %d，保持编号 %d") % (n, on, n - on) + (tr("，%d 个本项目没有") % bad if bad else "")
+                           if n or bad else tr("把 AI 的回答粘贴进来或拖入文件，马上显示还原结果"))
 
     def rgoto(self, t):
         """跳到占位符 t 的下一处（连续点击依次往后）。"""
@@ -1689,7 +2125,14 @@ class Window(QMainWindow):
                 view.setCurrentIndex(ix)
                 view.scrollTo(ix, QAbstractItemView.PositionAtCenter)
 
+    def restore_typed(self):
+        self.rpaths = []                       # 改成粘贴文字了，不再对应刚才的文件
+        self.again_btn.hide()
+        self.restore()
+
     def restore_text_mode(self):
+        self.rpaths = []
+        self.again_btn.hide()
         self.ai.clear()
         self.restore()
 
@@ -1699,6 +2142,8 @@ class Window(QMainWindow):
             return theme.c("danger_soft")
         if st == "unsent":
             return theme.c("warning_soft")
+        if st == "held":
+            return theme.c("surface2")
         return theme.entity(kind)
 
     def show_restore_doc(self, x, sent):
@@ -1716,8 +2161,9 @@ class Window(QMainWindow):
         self.rmarks, self.rmode, self.rpos = marks, "doc", {}
         self.rview.setCurrentIndex(1)
         self.rsave_btn.setEnabled(False)          # 文件已经保存在“已还原”
-        self.r_title.setText(tr("%s　·　这里显示正文和表格；保存的 Word 文件里页眉页脚、批注也已还原，格式不变") % x.name)
-        self.r_head.show()
+        self.r_title.setText(x.name)
+        self.r_title.setToolTip(tr("这里显示正文和表格；保存的 Word 文件里页眉页脚、批注也已还原，格式不变"))
+        self.r_text_btn.show()
         self.fill_rlist([(m[3], m[4]) for m in marks])
         return s
 
@@ -1741,7 +2187,7 @@ class Window(QMainWindow):
                 for ci, c in enumerate(row):
                     for m in E.TOKEN_LOOSE.finditer(c):
                         t = "【%s%s】" % (m.group(1), m.group(2))
-                        st = "unknown" if t not in self.v.by_token else (
+                        st = "unknown" if t not in self.v.by_token else "held" if self.v.held(t) else (
                             "unsent" if sent_set is not None and t not in sent_set else "ok")
                         lm[(ri, ci)] = rm[(ri, ci)] = "!" if st == "unknown" else m.group(1)
                         self.rocc.append((si, ri, ci, t, st))
@@ -1754,8 +2200,9 @@ class Window(QMainWindow):
         self.r_sheet.blockSignals(False)
         self.show_rsheet()
         self.rview.setCurrentIndex(2)
-        self.r_title.setText(tr("%s　·　还原后的表格已保存，公式和格式不变") % x.name)
-        self.r_head.show()
+        self.r_title.setText(x.name)
+        self.r_title.setToolTip(tr("还原后的表格已保存，公式和格式不变"))
+        self.r_text_btn.show()
         self.fill_rlist([(o[3], o[4]) for o in self.rocc])
 
     def show_rsheet(self):
@@ -1778,6 +2225,8 @@ class Window(QMainWindow):
             self.show_check(None, [tr("正在处理文件，请稍后再拖。")])
             return
         lines, preview, special = [], None, None
+        self.rpaths = [] if not paths else list(paths)
+        self.again_btn.hide()
         sent = self.sent_set()
         for x in map(Path, paths):
             if self.p.restored.resolve() in x.resolve().parents or "_已还原" in x.stem:
@@ -1814,6 +2263,7 @@ class Window(QMainWindow):
             self.ai.setPlainText(preview)
             self.ai.blockSignals(False)
             self.restore()
+            self.rpaths = list(paths)
             self.show_check(R.check(preview, self.v, sent)[2], lines)
         else:
             self.show_check(None, lines)
@@ -1845,5 +2295,6 @@ class Window(QMainWindow):
         if self.worker:
             self.pending = False
             self.worker.wait()
+        self.apply_items(run=False)           # 刚勾掉还没生效的也记住
         e.accept()
         self.closed.emit()

@@ -72,7 +72,7 @@ def _xlsx(src, dst, v):
                 n, unknown = n + s["n"], unknown | set(s["unknown"])
                 calc_bad += sum(bool(x["error"]) for x in s["calcs"] if not x["hint"])
                 num = out.replace(",", "").strip()
-                if ((whole and whole.group(1) == "金额") or (one and not s["calcs"][0]["error"])) \
+                if ((whole and whole.group(1) == "金额") or (one and s["calcs"] and not s["calcs"][0]["error"])) \
                         and re.fullmatch(r"-?\d+(\.\d+)?", num):
                     c.value = float(num) if "." in num else int(num)
                 else:
@@ -112,6 +112,9 @@ def formula_restore(f, v):
         quoted = f[:m.start()].count('"') % 2 == 1
         if val is None:
             unknown.add(t)
+            left += 1
+            out.append(m.group())
+        elif v.held(t):
             left += 1
             out.append(m.group())
         elif quoted:
@@ -268,9 +271,11 @@ def trail(text, v, sent, n, by, source):
     """还原记录里留的追溯信息：用到哪些占位符（编号，不是原文）、几个没发过。"""
     import hashlib
     _, marks, s = check(text, v, sent)
-    used = {m[3] for m in marks if m[4] != "unknown"} | {t for t, st in s["inner"] if st != "unknown"}
+    used = {m[3] for m in marks if m[4] not in ("unknown", "held")} | {t for t, st in s["inner"] if st != "unknown"}
     rec = dict(n=n, unsent=len(s["unsent"]), tokens=sorted(used),
                source=source, by=by, sha256=hashlib.sha256(text.encode("utf-8")).hexdigest())
+    if s["held"]:
+        rec["held"] = len(s["held"])
     done = [c for c in s["calcs"] if not c["hint"]]
     if done:                            # 只记个数，不记金额
         rec.update(calcs=len(done), calc_errors=sum(bool(c["error"]) for c in done))
@@ -294,13 +299,23 @@ def _pieces(text):
 
 def check(text, v, sent=None):
     """核对 AI 回答里的占位符，并算出 {{= 算式 }}。返回 (还原后的文字, 标记列表, 汇总)。
-    标记：(起, 止, 类型, 占位符, 状态)，状态 ok / unknown（映射表里没有）/ unsent（没发给过 AI，可能是 AI 编的）。
+    标记：(起, 止, 类型, 占位符, 状态)，状态 ok / unknown（映射表里没有）/ held（用户选择不还原）/ unsent（没发给过 AI，可能是 AI 编的）。
     汇总里 spans 是原文上的替换 [(起, 止, 新文字)]；calcs 是每个算式：
     expr 原样、shown 代入真实金额后、result 结果文字、error 算不出的原因、at 结果在还原文字里的位置、
     hint 为真表示 AI 没加标记、只是看得出是算式，结果仅供核对、没有写进还原文字。
     sent 为 None 表示没有外发记录，不做“没发过”的核对。"""
     out, marks, spans, calcs, inner, pos, size = [], [], [], [], [], 0, 0
-    s = dict(n=0, loose=0, unknown=[], unsent=[])
+    s = dict(n=0, loose=0, unknown=[], unsent=[], held=[])
+
+    def keep(t):
+        if t in v.by_token and v.held(t):
+            if t not in s["held"]:
+                s["held"].append(t)
+            return True
+        return False
+
+    def keeps(expr):                    # 算式里有不还原的金额：整个算式原样留着，免得结果透露出来
+        return any([keep("【%s%s】" % x.groups()) for x in E.TOKEN_LOOSE.finditer(expr)])
 
     def look(m):
         t = "【%s%s】" % (m.group(1), m.group(2))
@@ -308,6 +323,8 @@ def check(text, v, sent=None):
             if t not in s["unknown"]:
                 s["unknown"].append(t)
             return t, None, "unknown"
+        if keep(t):
+            return t, None, "held"
         s["n"] += 1
         if m.group() != t:
             s["loose"] += 1
@@ -346,6 +363,8 @@ def check(text, v, sent=None):
             t, val, state = look(m)
             val = m.group() if val is None else val
             marks.append((size, size + len(val), m.group(1), t, state))
+        elif keeps(m.group(1)):
+            val = m.group()
         else:
             c = dict(expr=m.group(1).strip(), shown=shown(m.group(1)), hint=False, error="", result="")
             try:
@@ -378,6 +397,8 @@ def check(text, v, sent=None):
         if any(x < b and a < y for x, y in marked):
             continue
         expr = text[a:b]
+        if keeps(expr):
+            continue
         c = dict(expr=expr, shown=shown(expr), hint=True, error="", result="", at=(omap(a), omap(b)))
         try:
             c["value"], c["result"] = C.evaluate(expr, quiet)

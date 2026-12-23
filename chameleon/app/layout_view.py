@@ -137,7 +137,7 @@ class PageItem(QGraphicsItem):
     def __init__(self, view, i, w, h, side):
         super().__init__()
         self.view, self.i, self.w, self.h, self.side = view, i, w, h, side
-        self.marks, self.warn, self.low, self.current = [], [], [], None
+        self.marks, self.warn, self.low, self.current, self.repl = [], [], [], None, {}
         self.cache = None
 
     def boundingRect(self):
@@ -178,7 +178,7 @@ class PageItem(QGraphicsItem):
                 else:
                     p.fillRect(rc, color)
                     if k == 0:
-                        self.draw_token(p, rc, t)
+                        self.draw_token(p, rc, self.repl.get(t, t[1:-1]))
         pen = QPen(QColor(theme.c("warning")), 1.2, Qt.DashLine)
         p.setPen(pen)
         p.setBrush(Qt.NoBrush)
@@ -194,12 +194,11 @@ class PageItem(QGraphicsItem):
                 p.drawRoundedRect(rc.adjusted(-3, -3, 3, 3), 2, 2)
 
     @staticmethod
-    def draw_token(p, rc, t):
+    def draw_token(p, rc, text):
         f = QFont()
         f.setPixelSize(max(4, int(rc.height() * 0.78)))
         p.setFont(f)
         p.setPen(QColor("#1f2430"))
-        text = t[1:-1]
         w = p.fontMetrics().horizontalAdvance(text)
         p.save()
         if w > rc.width() and w > 0:                     # 放不下就横向压扁，整行仍在原位置
@@ -363,6 +362,7 @@ class LayoutView(QWidget):
         dp.setStretchFactor(0, 1)
         dp.setStretchFactor(1, 1)
         dp.setSizes([1000, 1000])
+        self.sp, self.dp = sp, dp             # 外面切“AI 版 / 原文 / 左右对照”时用
         self.stack = QStackedWidget()
         self.stack.addWidget(sp)
         self.stack.addWidget(dp)
@@ -411,7 +411,8 @@ class LayoutView(QWidget):
 
     def refit(self):
         """两边用同一个缩放：按较窄的一边适应文字宽度。"""
-        a, b = sorted((self.left, self.right), key=lambda v: v.viewport().width())
+        shown = [v for v in (self.left, self.right) if v.isVisibleTo(self)]      # 只看一边时按那一边
+        a, b = sorted((self.left, self.right), key=lambda v: (v not in shown, v.viewport().width()))
         a.fit = b.fit = True
         a.fit_width()
         center = a.mapToScene(a.viewport().rect().center())
@@ -500,16 +501,16 @@ class LayoutView(QWidget):
         self.msg.setText("" if ok else (tr("这份文件没有输出：%s") % r.get("reason", "")))
         self.order = []
         ocr = {int(k): v for k, v in (r.get("ocr") or {}).items()}
-        per_page = {}
+        per_page, shown = {}, r.get("shown") or {}
         if ok:                  # 脱敏结果按“--- 第N页 ---”分页，每页只找这一页出现的占位符
-            for m in re.finditer(r"--- 第(\d+)页 ---\n(.*?)(?=\n--- 第\d+页 ---|\Z)", r["masked"], re.S):
+            for m in re.finditer(r"--- 第(\d+)页 ---\n(.*?)(?=\n--- 第\d+页 ---|\Z)", shown.get("coded", r["masked"]), re.S):
                 per_page[int(m.group(1)) - 1] = set(E.TOKEN.findall(m.group(2)))
         for i in range(len(self.items.get("orig", []))):
             marks, warn = find_boxes(self.chars.get(i, []), r, per_page.get(i) if per_page else None) if ok else ([], [])
             low = [QRectF(b[0], b[1], b[2] - b[0], b[3] - b[1]) for _, b, sc in ocr.get(i, []) if sc < O.LOW]
             for side in ("orig", "mask"):
                 it = self.items[side][i]
-                it.marks, it.warn, it.low, it.current = marks, warn, low, None
+                it.marks, it.warn, it.low, it.current, it.repl = marks, warn, low, None, shown.get("repl", {})
                 it.update()
             self.order += [(i, rects, t) for t, rects in marks]
 

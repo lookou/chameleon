@@ -8,7 +8,7 @@ def friendly(e):
         return (tr("有文件正被别的程序占用，或没有写入权限。常见原因：“待复核”“可给AI”“已还原”里的文件正在 Excel / WPS 里打开。"
                 "关掉这些文件后再试一次。"))
     if isinstance(e, FileNotFoundError):
-        return tr("找不到文件或文件夹，可能已被移动、改名或删除。请检查原件位置，然后点“重新扫描”。")
+        return tr("找不到文件或文件夹，可能已被移动、改名或删除。请检查原件位置后重试。")
     if isinstance(e, OSError) and e.errno == errno.ENOSPC:
         return tr("磁盘空间不够了。清理一些空间后再试一次。")
     if isinstance(e, OSError) and e.errno in (errno.ENAMETOOLONG,):

@@ -2,6 +2,8 @@
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QMessageBox
 
 from chameleon import engine as E
@@ -100,17 +102,17 @@ def test_restore_word_side_by_side_with_list(tmp_path, monkeypatch):
     ai = tmp_path / "AI报告.docx"
     WD.write_docx(ai, ["结论：%s 收入真实。" % t, [["单位", "意见"], [t, "无保留"], ["【公司9999】", "待查"]]])
     w.restore_files([str(ai)])
-    assert w.rmode == "doc" and w.rview.currentIndex() == 1 and w.r_head.isVisible()
+    assert w.rmode == "doc" and w.rview.currentIndex() == 1 and w.r_title.text() == ai.name and w.r_text_btn.isVisible()
     assert "<table" in w.r_docr.toHtml() and "北京华澄精密制造有限公司" in w.r_docr.toPlainText()
     assert t not in w.r_docr.toPlainText() and t in w.r_docl.toPlainText()
-    rows = {w.r_list.topLevelItem(i).text(0): w.r_list.topLevelItem(i) for i in range(w.r_list.topLevelItemCount())}
-    assert rows[t].text(1) == "北京华澄精密制造有限公司" and rows[t].text(2) == "2"
-    assert "未还原" in rows["【公司9999】"].text(1)
+    rows = w.rtree.items                                    # 本项目没有的编号不在树里，左边红色提示
+    assert rows[t].data(0, Qt.UserRole + 1) == "→ 北京华澄精密制造有限公司 · 2 处" and "【公司9999】" not in rows
+    assert w.r_bad.isVisible() and w.r_issue.count() == 1
     w.rgoto(t)
     w.rgoto(t)
     assert w.rpos[t] == 1                                   # 连续点击依次跳到下一处
     w.restore_text_mode()
-    assert w.rmode == "text" and w.rview.currentIndex() == 0 and not w.r_head.isVisible()
+    assert w.rmode == "text" and w.rview.currentIndex() == 0 and not w.r_text_btn.isVisible()
     w.close()
 
 
@@ -129,7 +131,7 @@ def test_restore_excel_side_by_side(tmp_path, monkeypatch):
     assert w.rm2.marks[(1, 0)] == "公司" and w.rm2.marks[(1, 1)] == "!"
     w.rgoto(t)
     assert w.r_gr.currentIndex().row() == 1 and w.r_gr.currentIndex().column() == 0
-    assert w.r_list.topLevelItemCount() == 2
+    assert list(w.rtree.items) == [t]
     w.close()
 
 
@@ -137,7 +139,7 @@ def test_restore_pasted_text_list(tmp_path, monkeypatch):
     w = released_window(tmp_path, monkeypatch)
     t = next(t for t, o in w.v.by_token.items() if o == "北京华澄精密制造有限公司")
     w.ai.setPlainText("%s 和 %s，还有【人员9999】" % (t, t))
-    assert w.rmode == "text" and w.r_list.topLevelItemCount() == 2
+    assert w.rmode == "text" and list(w.rtree.items) == [t]
     w.rgoto(t)
     assert w.back.textCursor().selectedText() == "北京华澄精密制造有限公司"
     w.close()

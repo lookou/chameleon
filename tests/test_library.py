@@ -238,7 +238,7 @@ def test_register_and_timeline(win, tmp_path):
     assert win.trace.rt.rowCount() == 1 and "文件0002" in win.trace.r_detail.text()
     win.trace.open_token()
     assert win.tabs.currentIndex() == 0 and win.current().name == "b.pdf"
-    assert win.inspector.tree.currentItem().data(0, Qt.UserRole) == sp["token"]
+    assert win.inspector.tree.tree.currentItem().data(0, Qt.UserRole) == sp["token"]
     win.trace_token(hc["token"])
     win.trace.state.setCurrentIndex(2)                      # 未外发
     assert win.trace.rt.rowCount() == 0

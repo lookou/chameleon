@@ -1,39 +1,28 @@
 """第 ① 步复核用的部件：文件行、检测到的内容（检查器）、选中文字后加入词库的浮层。
 原文只在内存里显示，这里的部件都不提供复制。"""
-from PySide6.QtCore import QPoint, QSize, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QIcon, QPainter, QPixmap, QTextCharFormat, QTextCursor
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-                               QTextEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtCore import QPoint, Qt, Signal
+from PySide6.QtGui import QActionGroup, QColor, QTextCharFormat, QTextCursor
+from PySide6.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
+                               QTextEdit, QVBoxLayout, QWidget)
 
 from chameleon import engine as E
+from chameleon import methods as M
 from chameleon import sheets as S
 from chameleon.i18n import kind, tr
 
 from . import icons, theme
+from .choices import Choice
 from .widgets import Pane, button, chip, label
 
 KIND_ORDER = ["公司", "单位", "人员", "地址", "项目", "账号", "证件", "电话", "邮箱", "编号", "金额", "其他"]
 NUMERIC = {"金额", "账号", "证件", "电话", "编号"}
 STATE_CHIP = {"wait": (tr("待复核"), "warning"), "done": (tr("已放行"), "success"), "blocked": (tr("无法处理"), "danger"),
               "residual": (tr("有残留"), "danger"), "new": (tr("处理中"), "neutral"),
-              "todo": (tr("等待开始"), "neutral")}
+              "todo": (tr("等待开始"), "neutral"), "stopped": (tr("已停止"), "danger")}
 
 
 def kind_of(token):
     return token[1:3]
-
-
-def dot(color, size=10):
-    pm = QPixmap(size * 2, size * 2)
-    pm.setDevicePixelRatio(2)
-    pm.fill(Qt.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setBrush(QColor(color))
-    p.setPen(QColor(theme.c("border2")))
-    p.drawEllipse(1, 1, size - 2, size - 2)
-    p.end()
-    return QIcon(pm)
 
 
 def find_spans(text, r):
@@ -59,7 +48,11 @@ def find_spans(text, r):
     return out
 
 
-def mask_spans(text):
+def mask_spans(r):
+    """脱敏结果里每一处替换的 (起, 止, 占位符)，包括没有写成编号的。"""
+    if r.get("shown"):
+        return r["shown"]["spots"]
+    text = r["masked"]
     return [(m.start(), m.end(), m.group()) for m in E.TOKEN.finditer(text)]
 
 
@@ -129,31 +122,31 @@ class FileRow(QWidget):
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         table = f.suffix.lower() in S.EXT
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(8, 7, 8, 7)
-        lay.setSpacing(10)
+        lay.setContentsMargins(6, 4, 4, 4)
+        lay.setSpacing(8)
         ic = QLabel()
-        ic.setPixmap(icons.pixmap("table" if table else "file", theme.c("text3"), 18))
-        ic.setFixedSize(20, 20)
-        lay.addWidget(ic, 0, Qt.AlignTop)
-        col = QVBoxLayout()
-        col.setSpacing(4)
-        self.name = label("", "h3", wrap=False)
-        self.name.setText(self.name.fontMetrics().elidedText(f.name, Qt.ElideMiddle, 200))
-        col.addWidget(self.name)
-        chips = QHBoxLayout()
-        chips.setSpacing(4)
-        text, tone = STATE_CHIP[state]
-        chips.addWidget(chip(text, tone))
+        ic.setPixmap(icons.pixmap("table" if table else "file", theme.c("text3"), 16))
+        ic.setFixedSize(18, 18)
+        lay.addWidget(ic, 0, Qt.AlignVCenter)
+        self.name = label("", "rowName", wrap=False)
+        self.name.setText(f.name)
+        self.name.setMinimumWidth(40)
+        lay.addWidget(self.name, 1)
         self.flags = flags(r, state)
-        for t, tn in self.flags:
-            chips.addWidget(chip(t, tn))
-        chips.addStretch()
-        col.addLayout(chips)
-        lay.addLayout(col, 1)
+        text, tone = self.flags[0] if self.flags else STATE_CHIP[state]
+        c = chip(text, tone)
+        lay.addWidget(c, 0, Qt.AlignVCenter)
+        self.setToolTip("、".join([STATE_CHIP[state][0]] + [t for t, _ in self.flags]))
         self.ensurePolished()
         for x in self.findChildren(QLabel):
             x.ensurePolished()
-        self.setMinimumHeight(max(56, self.sizeHint().height()))
+        self.setMinimumHeight(max(34, self.sizeHint().height()))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        full = self.name.toolTip() or self.name.text()
+        self.name.setToolTip(full)
+        self.name.setText(self.name.fontMetrics().elidedText(full, Qt.ElideMiddle, max(40, self.name.width())))
 
 
 def flags(r, state):
@@ -177,7 +170,7 @@ def flags(r, state):
 
 def category(state, r):
     """筛选用：done / wait / issue。待复核但有可能漏掉的也算“有问题”。"""
-    if state in ("blocked", "residual"):
+    if state in ("blocked", "residual", "stopped"):
         return {"issue"}
     if state == "wait":
         return {"wait", "issue"} if r and r.get("suspects") else {"wait"}
@@ -185,7 +178,7 @@ def category(state, r):
 
 
 class Inspector(QFrame):
-    """右侧：这份文件里检测到并替换的内容，按类型分组；可能漏掉的词；其他提示。"""
+    """右侧：会遮住的内容（整个项目，按类型分组的勾选树）；这份文件可能漏掉的词；其他提示。"""
     jump = Signal(str)
     trace = Signal(str)
     add_suspect = Signal(str)
@@ -193,12 +186,11 @@ class Inspector(QFrame):
 
     def __init__(self):
         super().__init__(objectName="card")
-        self.setMinimumWidth(280)
-        self.setMaximumWidth(380)
+        self.setMinimumWidth(300)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 14, 14, 12)
         lay.setSpacing(10)
-        lay.addWidget(label(tr("检测到的内容"), "h2"))
+        lay.addWidget(label(tr("会遮住的内容"), "h2"))
         self.sub = label("", "muted")
         lay.addWidget(self.sub)
 
@@ -214,63 +206,26 @@ class Inspector(QFrame):
         sl.addLayout(self.sus_rows)
         lay.addWidget(self.sus)
 
-        self.tree = QTreeWidget(objectName="inspector")
-        self.tree.setColumnCount(3)
-        self.tree.setHeaderHidden(True)
-        self.tree.setRootIsDecorated(True)
-        self.tree.setIndentation(14)
-        self.tree.setUniformRowHeights(True)
-        self.tree.setIconSize(QSize(10, 10))
-        h = self.tree.header()
-        h.setStretchLastSection(False)
-        h.setSectionResizeMode(0, QHeaderView.Stretch)
-        h.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        h.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        self.tree.itemClicked.connect(self._clicked)
-        self.tree.itemActivated.connect(self._clicked)
-        self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.tree.customContextMenuRequested.connect(self._menu)
+        from .masktree import MaskTree
+        self.tree = MaskTree("mask")
+        self.tree.picked.connect(self.jump)
         lay.addWidget(self.tree, 1)
-        self.empty = label("", "faint")
-        self.empty.setAlignment(Qt.AlignCenter)
-        lay.addWidget(self.empty, 1)
 
-        self.notes_title = label(tr("其他提示"), "h3")
+        self.notes_title = label(tr("这份文件的其他提示"), "h3")
         self.info = label("", "muted")
         self.info.setTextInteractionFlags(Qt.NoTextInteraction)
         lay.addWidget(self.notes_title)
         lay.addWidget(self.info)
-        lay.addWidget(label(tr("点一项跳到原文和结果中的位置；右键可追溯\nJ / K 逐处查看　·　选中文字可加入词库"), "faint", wrap=False))
-        self.items = {}
 
-    def _clicked(self, it, col=0):
-        t = it.data(0, Qt.UserRole)
-        if t:
-            self.jump.emit(t)
-        else:
-            it.setExpanded(not it.isExpanded())
-
-    def _menu(self, pos):
-        it = self.tree.itemAt(pos)
-        t = it.data(0, Qt.UserRole) if it else None
-        if t:
-            from PySide6.QtWidgets import QMenu
-            m = QMenu(self)
-            m.addAction(tr("追溯 %s：来源、所在文件、外发记录") % t, lambda: self.trace.emit(t))
-            m.exec(self.tree.viewport().mapToGlobal(pos))
+    @property
+    def items(self):
+        return self.tree.items
 
     def select(self, token):
-        it = self.items.get(token)
-        if it:
-            self.tree.blockSignals(True)
-            it.parent().setExpanded(True)
-            self.tree.setCurrentItem(it)
-            self.tree.scrollToItem(it)
-            self.tree.blockSignals(False)
+        self.tree.select(token)
 
-    def show_result(self, r, vault, info, state):
-        self.tree.clear()
-        self.items = {}
+    def show_file(self, r, info, state):
+        """这份文件：可能漏掉的词和其他提示。勾选树是整个项目的，另外填。"""
         while self.sus_rows.count():
             w = self.sus_rows.takeAt(0)
             if w.widget():
@@ -280,10 +235,9 @@ class Inspector(QFrame):
                     x = w.layout().takeAt(0).widget()
                     if x:
                         x.deleteLater()
-        hits = (r or {}).get("hits") or {}
         sus = ((r or {}).get("suspects") or []) if state == "wait" else []
         self.sus.setVisible(bool(sus))
-        self.sus_title.setText(tr("可能漏掉 %d 处") % len(sus))
+        self.sus_title.setText(tr("这份文件可能漏掉 %d 处") % len(sus))
         for s in sus:
             row = QHBoxLayout()
             row.setSpacing(6)
@@ -294,59 +248,43 @@ class Inspector(QFrame):
             row.addWidget(a)
             row.addWidget(b)
             self.sus_rows.addLayout(row)
-        groups = {}
-        for t, n in hits.items():
-            groups.setdefault(kind_of(t), []).append((t, n))
-        kinds = sorted(groups, key=lambda k: KIND_ORDER.index(k) if k in KIND_ORDER else 99)
-        for k in kinds:
-            xs = sorted(groups[k], key=lambda x: (-x[1], x[0]))
-            top = QTreeWidgetItem([tr("%s　%d 项") % (kind(k), len(xs)), "", tr("%d 处") % sum(n for _, n in xs)])
-            top.setIcon(0, dot(theme.entity(k)))
-            f = top.font(0)
-            f.setBold(True)
-            top.setFont(0, f)
-            top.setForeground(2, QBrush(QColor(theme.c("text3"))))
-            self.tree.addTopLevelItem(top)
-            for t, n in xs:
-                orig = vault.by_token.get(t, "")
-                c = QTreeWidgetItem([orig.replace("\n", " "), t, "×%d" % n])
-                c.setData(0, Qt.UserRole, t)
-                c.setBackground(1, QBrush(QColor(theme.entity(k))))
-                c.setForeground(2, QBrush(QColor(theme.c("text3"))))
-                ss = [s for s in (r.get("surf") or {}).get(t, []) if s != orig]
-                src = (getattr(vault, "origin", {}) or {}).get(t, "")
-                c.setToolTip(0, orig + (tr("\n原文中的写法：") + "、".join(ss[:6]) if ss else "")
-                             + (tr("\n来源：") + src if src else "") + tr("\n右键：追溯这个占位符"))
-                top.addChild(c)
-                self.items[t] = c
-            top.setExpanded(len(xs) <= 8 or k != "金额")
-        total = sum(hits.values())
-        if r and r.get("status") == "ok":
-            self.sub.setText(tr("已替换 %d 处，共 %d 项不同内容") % (total, len(hits)) if hits else tr("这份文件里没有需要替换的内容"))
-        else:
-            self.sub.setText("")
-        self.tree.setVisible(bool(hits))
-        self.empty.setVisible(not hits)
-        self.empty.setText("" if hits else (tr("处理完成后这里会列出替换的内容") if not r else
-                                           tr("没有输出，原因见中间的提示") if r.get("status") != "ok" else tr("没有需要替换的内容")))
         self.info.setText(info)
         self.notes_title.setVisible(bool(info))
         self.info.setVisible(bool(info))
 
 
 class SelPane(Pane):
-    """在 Pane 基础上：松开鼠标时如果选中了文字，发出 selected 信号。"""
+    """在 Pane 基础上：松开鼠标时如果选中了文字，发出 selected 信号；只是点了一下，发出 tapped（位置）。"""
     selected = Signal()
+    tapped = Signal(QPoint)
 
     def mouseReleaseEvent(self, e):
         super().mouseReleaseEvent(e)
         if len(E.squash(self.textCursor().selectedText())) >= 2:
             self.selected.emit()
+        elif e.button() == Qt.LeftButton and not self.textCursor().hasSelection():
+            self.tapped.emit(e.position().toPoint())
+
+
+def method_actions(menu, v, t, fn):
+    """右键菜单：把这一项改成哪种方式。"""
+    original, now = v.by_token.get(t, ""), M.of_item(v, t)
+    if menu.actions():
+        menu.addSeparator()
+    menu.addAction(original.replace("\n", " ").replace("&", "&&")[:24]).setEnabled(False)      # 标题：说的是哪一项
+    group = QActionGroup(menu)
+    for m in M.choices(t[1:3]):
+        name = M.names()[m]
+        a = menu.addAction(name if m in (M.TOKEN, M.PLAIN) else "%s　%s" % (name, M.show(m, t[1:3], original)))
+        a.setCheckable(True)
+        a.setChecked(m == now)
+        a.triggered.connect(lambda *_, m=m: fn(t, m))
+        group.addAction(a)
 
 
 class TermPopover(QFrame):
     """选中文字后弹出的小浮层：类型、是谁的简称、是否同时加入词库“我的常用”。不打断复核。"""
-    done = Signal(str, str, object, bool)
+    done = Signal(str, str, object, bool, str)
 
     def __init__(self, text, terms, parent=None):
         super().__init__(parent, objectName="popover")
@@ -359,10 +297,10 @@ class TermPopover(QFrame):
         lay.addWidget(label(tr("加入词库"), "h3"))
         self.text = QLineEdit(E.squash(text))
         lay.addWidget(self.text)
-        self.kind = QComboBox()
+        self.kind = Choice()
         for k in ["公司", "人员", "单位", "地址", "项目", "其他"]:
             self.kind.addItem(kind(k), k)      # 显示译名，存的是类型本身
-        self.same = QComboBox()
+        self.same = Choice()
         self.same.addItem(tr("不是简称，单独编号"), None)
         best = None
         key = E.squash(text).lower()
@@ -379,6 +317,11 @@ class TermPopover(QFrame):
         g.addWidget(self.kind)
         g.addWidget(self.same, 1)
         lay.addLayout(g)
+        self.how = Choice()
+        self.kind.currentIndexChanged.connect(self.fill_how)
+        self.same.currentIndexChanged.connect(self.fill_how)
+        self.fill_how()
+        lay.addWidget(self.how)
         self.common = QCheckBox(tr("同时加入词库“我的常用”（所有项目都替换）"))
         lay.addWidget(self.common)
         self.err = label("", "error")
@@ -393,13 +336,23 @@ class TermPopover(QFrame):
         lay.addLayout(row)
         self.text.returnPressed.connect(self.go)
 
+    def fill_how(self, *_):
+        """方式：默认跟随类型。简称跟着全称走，不能单独选。"""
+        self.how.clear()
+        self.how.addItem(tr("脱敏方式：跟随类型"), "")
+        for m in M.choices(self.kind.currentData()):
+            if m != M.PLAIN:
+                self.how.addItem(tr("脱敏方式：%s") % M.names()[m], m)
+        self.how.setEnabled(self.same.currentData() is None)
+
     def go(self):
         t = E.squash(self.text.text())
         if len(t) < 2 or E.TOKEN.search(t):
             self.err.setText(tr("至少 2 个字，且不能包含占位符"))
             self.err.show()
             return
-        self.done.emit(self.kind.currentData(), t, self.same.currentData(), self.common.isChecked())
+        self.done.emit(self.kind.currentData(), t, self.same.currentData(), self.common.isChecked(),
+                       (self.how.currentData() or "") if self.how.isEnabled() else "")
         self.close()
 
     def popup(self, at):

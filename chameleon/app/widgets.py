@@ -180,7 +180,8 @@ class Banner(QFrame):
     """页内提示条：图标 + 标题 + 说明 + 可选操作。"""
     ICON = {"info": "help", "warning": "alert", "danger": "alert", "success": "check"}
 
-    def __init__(self, tone="info", title="", text="", action=None, fn=None):
+    def __init__(self, tone="info", title="", text="", action=None, fn=None, below=False):
+        """below：按钮放在文字下面一行（窄栏里用）。"""
         super().__init__(objectName="banner_" + tone)
         self.tone = tone
         color = theme.c({"info": "primary_text", "warning": "warning_text", "danger": "danger_text",
@@ -198,10 +199,21 @@ class Banner(QFrame):
         self.title.setVisible(bool(title))
         self.text.setVisible(bool(text))
         lay.addLayout(col, 1)
+        self.acts = QHBoxLayout()
+        self.acts.setSpacing(6)
+        if below:
+            self.acts.addStretch()
+            col.addSpacing(4)
+            col.addLayout(self.acts)
+        else:
+            lay.addLayout(self.acts)
         self.action = None
         if action:
             self.action = button(action, fn)
-            lay.addWidget(self.action, 0, Qt.AlignVCenter)
+            self.add_action(self.action)
+
+    def add_action(self, b):
+        self.acts.addWidget(b, 0, Qt.AlignVCenter)
 
     def set(self, title="", text=""):
         self.title.setText(title)

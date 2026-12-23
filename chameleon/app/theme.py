@@ -53,14 +53,15 @@ def font_family():
 QSS = Template("""
 * { font-family: "$font"; }
 QMainWindow, QDialog, QWidget#page { background: $bg; }
-QWidget { font-size: 14px; color: $text; }
+QWidget { font-size: 13px; color: $text; }
 QLabel { background: transparent; }
 QToolTip { background: $text; color: $surface; border: none; padding: 6px 8px; border-radius: 6px; }
 
 /* 版式 */
 QLabel#h1 { font-size: 24px; font-weight: bold; }
-QLabel#h2 { font-size: 16px; font-weight: bold; }
-QLabel#h3 { font-size: 14px; font-weight: bold; }
+QLabel#h2 { font-size: 15px; font-weight: bold; }
+QLabel#h3 { font-size: 13px; font-weight: bold; }
+QLabel#rowName { font-size: 13px; }
 QLabel#muted, QLabel#info { color: $text2; }
 QLabel#guide { background: $primary_soft; color: $primary_text; border-radius: 8px; padding: 8px 12px; font-size: 14px; font-weight: bold; }
 QLabel#faint { color: $text3; font-size: 12px; }
@@ -69,8 +70,10 @@ QLabel#error { color: $danger_text; }
 QLabel#count { color: $text3; font-size: 12px; }
 
 /* 容器 */
-QFrame#card { background: $surface; border: 1px solid $border; border-radius: 12px; }
+QFrame#card { background: $surface; border: 1px solid $border; border-radius: 10px; }
 QFrame#topbar { background: $surface; border-bottom: 1px solid $border; }
+QFrame#footbar { background: $surface; border-top: 1px solid $border; }
+QLabel#footnote { color: $text2; font-size: 12px; }
 QFrame#rail { background: $rail; border-right: 1px solid $border; }
 QFrame#segment { background: $surface2; border: 1px solid $border; border-radius: 10px; }
 QFrame#divider { background: $border; max-height: 1px; min-height: 1px; border: none; }
@@ -81,6 +84,7 @@ QFrame#toast QLabel { color: $surface; }
 QFrame#toast QPushButton { background: transparent; border: none; color: $primary_soft; font-weight: bold; padding: 4px 8px; }
 
 /* 提示条 */
+QFrame#banner_info QPushButton, QFrame#banner_warning QPushButton, QFrame#banner_danger QPushButton { padding: 3px 9px; font-size: 12px; }
 QFrame#banner_info { background: $primary_soft; border: 1px solid $primary_soft; border-radius: 10px; }
 QFrame#banner_warning { background: $warning_soft; border: 1px solid $warning; border-radius: 10px; }
 QFrame#banner_danger { background: $danger_soft; border: 1px solid $danger; border-radius: 10px; }
@@ -95,7 +99,7 @@ QLabel#stepno { background: $primary_soft; color: $primary_text; border-radius: 
 QLabel#banner { background: $danger; color: white; font-size: 15px; font-weight: bold; padding: 12px 16px; border-radius: 10px; }
 
 /* 标签 */
-QLabel[tone] { border-radius: 9px; padding: 2px 9px; font-size: 12px; }
+QLabel[tone] { border-radius: 8px; padding: 1px 7px; font-size: 11px; }
 QLabel[tone="success"] { background: $success_soft; color: $success_text; }
 QLabel[tone="warning"] { background: $warning_soft; color: $warning_text; }
 QLabel[tone="danger"] { background: $danger_soft; color: $danger_text; }
@@ -107,14 +111,16 @@ QLabel#chipBlue { background: $primary_soft; color: $primary_text; border-radius
 /* 拖放区 */
 QLabel#drop, QLabel#bigdrop { border: 1.5px dashed $border2; border-radius: 12px; background: $surface2; color: $text2; padding: 14px; }
 QLabel#bigdrop { padding: 30px; font-size: 15px; }
+QLabel#dropSlim { border: 1px dashed $border2; border-radius: 8px; background: transparent; color: $text2; padding: 6px; font-size: 12px; }
+QLabel#dropSlim:hover, QLabel#dropSlim[hot="true"] { border-color: $primary; color: $primary_text; background: $primary_soft; }
 QLabel#drop:hover, QLabel#bigdrop:hover { border-color: $primary; color: $primary_text; }
 QLabel#drop[hot="true"], QLabel#bigdrop[hot="true"] { border-color: $primary; background: $primary_soft; color: $primary_text; }
 
 /* 输入 */
 QPlainTextEdit, QListWidget, QLineEdit, QComboBox, QTableView, QTableWidget {
-    background: $surface; border: 1px solid $border; border-radius: 8px; padding: 6px;
+    background: $surface; border: 1px solid $border; border-radius: 7px; padding: 4px;
     selection-background-color: $selection; selection-color: $text; }
-QLineEdit { padding: 7px 10px; }
+QLineEdit { padding: 5px 9px; }
 QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus { border: 1px solid $primary; }
 QLineEdit#search { border-radius: 9px; padding-left: 10px; background: $surface; }
 QComboBox::drop-down { border: none; width: 22px; }
@@ -126,25 +132,39 @@ QTableCornerButton::section { background: $surface2; border: none; }
 
 /* 列表 */
 QListWidget#files { border: none; padding: 0; background: transparent; }
-QListWidget#files::item { padding: 8px 10px; border-radius: 8px; margin: 1px 0; }
+QListWidget#files::item { padding: 2px 4px; border-radius: 7px; margin: 1px 0; }
 QListWidget#files::item:hover { background: $hover; }
 QListWidget#files::item:selected { background: $selection; }
-QListWidget::indicator { width: 16px; height: 16px; border: 1.5px solid $border2; border-radius: 4px; background: $surface; margin-right: 6px; }
-QListWidget::indicator:checked { background: $primary; border-color: $primary; image: url($check); }
+QListWidget::indicator, QTreeWidget::indicator { width: 16px; height: 16px; border: 1.5px solid $border2; border-radius: 4px; background: $surface; margin-right: 6px; }
+QTreeWidget::indicator { margin-right: 0; }
+QListWidget::indicator:checked, QTreeWidget::indicator:checked { background: $primary; border-color: $primary; image: url($check); }
+QTreeWidget::indicator:indeterminate { background: $primary; border-color: $primary; image: url($dash); }
+QTreeWidget#maskTree { border: none; background: transparent; outline: 0; }
+QTreeWidget#maskTree::item { padding: 1px 2px; border-radius: 6px; }
+QTreeWidget#maskTree::item:hover { background: $hover; }
+QTreeWidget#maskTree::item:selected { background: $selection; color: $text; }
+QToolButton#methodChip { background: $surface; border: 1px solid $border2; border-radius: 10px; padding: 2px 8px; font-size: 12px; color: $text2; }
+QToolButton#methodChip:hover { border-color: $primary; color: $primary_text; }
+QToolButton#methodChip::menu-indicator, QToolButton#treeTool::menu-indicator { image: none; width: 0; }
+QToolButton#treeTool { background: $surface; color: $text; border: 1px solid $border2; border-radius: 8px; padding: 6px 9px; }
+QToolButton#treeTool:hover { background: $hover; }
+QFrame#treeForm { background: $surface2; border: 1px solid $border; border-radius: 10px; }
 QListWidget#projects { border: none; background: transparent; padding: 0; }
 QListWidget#projects::item, QListWidget#projects::item:selected, QListWidget#projects::item:hover { background: transparent; border: none; }
 
 /* 按钮 */
-QPushButton { background: $surface; color: $text; border: 1px solid $border2; border-radius: 8px; padding: 7px 14px; }
+QPushButton { background: $surface; color: $text; border: 1px solid $border2; border-radius: 7px; padding: 5px 12px; }
 QPushButton:hover { background: $hover; }
 QPushButton:pressed { background: $border; }
 QPushButton:disabled { color: $text3; background: $surface2; border-color: $border; }
-QPushButton#primary { background: $primary; color: $on_primary; border: 1px solid $primary; font-weight: bold; padding: 8px 18px; }
+QPushButton#primary { background: $primary; color: $on_primary; border: 1px solid $primary; font-weight: bold; padding: 6px 16px; }
 QPushButton#primary:hover { background: $primary_hover; border-color: $primary_hover; }
 QPushButton#primary:disabled { background: $primary_soft; color: $text3; border-color: $primary_soft; }
 QPushButton#danger { background: $surface; color: $danger_text; border: 1px solid $danger; }
 QPushButton#danger:hover { background: $danger_soft; }
-QPushButton#ghost { background: transparent; border: 1px solid transparent; color: $primary_text; padding: 6px 10px; }
+QPushButton#ghost { background: transparent; border: 1px solid transparent; color: $primary_text; padding: 5px 8px; }
+QPushButton#ghostSmall { background: transparent; border: 1px solid transparent; color: $text2; padding: 3px 6px; font-size: 12px; }
+QPushButton#ghostSmall:hover { background: $hover; color: $text; }
 QPushButton#ghost:hover { background: $primary_soft; }
 QPushButton#ghost:disabled { color: $text3; }
 QPushButton#ghost[active="true"] { background: $primary_soft; border: 1px solid $border2; }
@@ -152,7 +172,7 @@ QListWidget#groups { border: none; background: transparent; padding: 0; }
 QListWidget#groups::item { padding: 7px 8px; border-radius: 8px; margin: 1px 0; }
 QListWidget#groups::item:hover { background: $hover; }
 QListWidget#groups::item:selected { background: $selection; color: $text; }
-QPushButton#step { background: transparent; border: none; border-radius: 8px; padding: 7px 16px; color: $text2; font-weight: bold; }
+QPushButton#step { background: transparent; border: none; border-radius: 7px; padding: 5px 14px; color: $text2; font-weight: bold; }
 QPushButton#step:hover { background: $hover; color: $text; }
 QPushButton#step:checked { background: $primary; color: $on_primary; }
 QPushButton#seg { background: transparent; border: none; border-radius: 7px; padding: 5px 4px; color: $text2; font-size: 12px; }
@@ -160,7 +180,7 @@ QPushButton#seg:hover { color: $text; }
 QPushButton#seg:checked { background: $surface; color: $text; font-weight: bold; border: 1px solid $border; }
 QPushButton#hint { background: $primary; color: $on_primary; border: none; border-radius: 11px; padding: 4px 10px; font-size: 12px; font-weight: bold; }
 QPushButton#hint:hover { background: $primary_hover; }
-QToolButton#nav { background: transparent; border: 1px solid $border2; border-radius: 8px; padding: 6px; }
+QToolButton#nav { background: transparent; border: 1px solid $border2; border-radius: 7px; padding: 3px 6px; font-size: 12px; }
 QToolButton#nav:hover { background: $hover; }
 QToolButton#nav:disabled { border-color: $border; }
 QFrame#popover { background: $surface; border: 1px solid $border2; border-radius: 12px; }
@@ -191,29 +211,33 @@ QTabBar::tab { padding: 8px 18px; }
 """)
 
 
-def check_image():
-    """列表勾选框里的对勾。QSS 只能引用文件，写一个白色对勾 SVG 到临时目录。"""
+def check_image(name="check"):
+    """列表勾选框里的对勾（或部分选中的横线）。QSS 只能引用文件，写一个白色 SVG 到临时目录。"""
     import tempfile
     from pathlib import Path
-    f = Path(tempfile.gettempdir()) / "tuomin_check.svg"
+    f = Path(tempfile.gettempdir()) / ("tuomin_%s.svg" % name)
     if not f.exists():
         from . import icons
-        f.write_text(icons.svg("check", "#ffffff", 3), encoding="utf-8")
+        f.write_text(icons.svg(name, "#ffffff", 3), encoding="utf-8")
     return f.as_posix()
 
 
 SCALES = {"normal": 1.0, "large": 1.2}       # 字号：标准 / 大
 scale = 1.0
+zoom = 1.0                                   # 项目窗口里 ⌘+ / ⌘− 临时放大缩小（乘在字号上）
+ZOOMS = (0.8, 0.9, 1.0, 1.1, 1.25, 1.4, 1.6)
 
 
 def qss(m=None):
     tokens = dict(DARK if (m or mode) == "dark" else LIGHT)
     tokens["font"] = font_family()
     tokens["check"] = check_image()
+    tokens["dash"] = check_image("minus")
     out = QSS.substitute(tokens)
-    if scale != 1.0:
+    k = scale * zoom
+    if k != 1.0:
         import re
-        out = re.sub(r"font-size: (\d+)px", lambda m: "font-size: %dpx" % round(int(m.group(1)) * scale), out)
+        out = re.sub(r"font-size: (\d+)px", lambda m: "font-size: %dpx" % round(int(m.group(1)) * k), out)
     return out
 
 
@@ -244,6 +268,17 @@ def apply(app, pref="light", size=None):
         pal.setColor(role, QColor(c(key)))
     app.setPalette(pal)
     f = QFont(font_family())
-    f.setPixelSize(round(14 * scale))
+    f.setPixelSize(round(13 * scale * zoom))
     app.setFont(f)
     app.setStyleSheet(qss())
+
+
+def set_zoom(app, z):
+    """z：放大倍数（ZOOMS 里的一档）。只改字号，颜色和主题不变。"""
+    global zoom
+    zoom = min(ZOOMS, key=lambda x: abs(x - z))
+    f = QFont(font_family())
+    f.setPixelSize(round(13 * scale * zoom))
+    app.setFont(f)
+    app.setStyleSheet(qss())
+    return zoom

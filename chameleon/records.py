@@ -5,12 +5,13 @@ import re
 from pathlib import Path
 
 from chameleon import engine as E
+from chameleon import methods as M
 from chameleon import tuomin as T
 from chameleon.i18n import kind, tr
 
 KIND_ORDER = ["公司", "单位", "人员", "地址", "项目", "金额", "账号", "证件", "电话", "邮箱", "网址", "编号", "其他"]
 CATEGORY = {"open": "打开", "run": "处理", "release": "放行", "send": "外发", "restore": "还原",
-            "term_added": "词库", "term_undo": "词库", "suspect_ignored": "复核", "suspect_unignored": "复核",
+            "term_added": "词库", "term_undo": "词库", "suspect_ignored": "复核", "suspect_unignored": "复核", "item_method": "复核",
             "image_watermark_check": "复核", "secret_stop": "涉密停止", "register_export": "导出"}
 
 
@@ -109,6 +110,11 @@ def describe(rec, batches=None):
             bits.append(tr("撤回放行 %s（内容变了，要重新复核）") % "、".join(rec["withdrawn"]))
         if rec.get("keep_amounts"):
             bits.append(tr("不脱敏金额"))
+        for k, how in (rec.get("methods") or {}).items():
+            if not (k == "金额" and rec.get("keep_amounts")):
+                bits.append("%s：%s" % (kind(k), M.names().get(how, how)))
+        if rec.get("items"):
+            bits.append(tr("%d 项单独指定了方式") % rec["items"])
         detail = "；".join(bits)
         files = sorted(set(rec.get("added", []) + rec.get("changed", []) + rec.get("withdrawn", [])
                            + list(rec.get("held", {}))))
@@ -134,6 +140,8 @@ def describe(rec, batches=None):
             bits.append(tr("本项目没有的编号 %d 个") % rec["unknown"])
         if rec.get("unsent"):
             bits.append(tr("没发给过 AI 的编号 %d 个") % rec["unsent"])
+        if rec.get("held"):
+            bits.append(tr("按选择保留编号 %d 个") % rec["held"])
         if rec.get("source"):
             bits.append(rec["source"])
         detail = "；".join(bits) or tr("已保存还原结果")
@@ -146,6 +154,9 @@ def describe(rec, batches=None):
     elif a == "term_undo":
         op = tr("撤销加词")
         detail = tr("词库恢复原样，还没外发的新占位符已删除")
+    elif a == "item_method":
+        op = tr("单独指定脱敏方式")
+        detail = "；".join("%s：%s" % (t, M.names().get(m, m)) for t, m in rec.get("items", {}).items())
     elif a == "suspect_ignored":
         op = tr("确认“不是简称”")
         detail = tr("%d 个词（词本身不记录）") % rec.get("n", 1)

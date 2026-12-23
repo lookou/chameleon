@@ -60,11 +60,11 @@ def test_large_text_scales_every_font():
     try:
         theme.apply(app, "light", "large")
         css = theme.qss()
-        assert "font-size: 17px" in css and "font-size: 12px" not in css      # 14 → 17, 12 → 14
-        assert app.font().pixelSize() == 17
+        assert "font-size: 16px" in css and "font-size: 11px" not in css      # 13 → 16, 11 → 13
+        assert app.font().pixelSize() == 16
     finally:
         theme.apply(app, "light", "normal")
-    assert "font-size: 14px" in theme.qss()
+    assert "font-size: 13px" in theme.qss()
 
 
 def test_finds_addon_package_in_downloads(tmp_path):

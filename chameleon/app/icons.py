@@ -11,6 +11,7 @@ PATHS = {
     "table": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
     "check": '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    "minus": '<path d="M6.5 12h11"/>',
     "back": '<path d="M15 18l-6-6 6-6"/>',
     "next": '<path d="M9 18l6-6-6-6"/>',
     "settings": '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/>'

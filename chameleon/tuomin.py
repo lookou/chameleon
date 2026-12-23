@@ -13,6 +13,7 @@ from pathlib import Path
 
 from chameleon import engine as E
 from chameleon import lexicon as L
+from chameleon import methods as M
 from chameleon import sheets as S
 from chameleon import words as WD
 from chameleon.i18n import tr
@@ -332,6 +333,8 @@ def run_project(p, pw, files, v=None, checked=(), by="", progress=None, cache=No
 def _run(p, pw, files, v, checked, by, progress, cache, ocr=None):
     if not files:
         die(tr("没有可处理的文件（PDF、Word、Excel、CSV）"))
+    for d in (p.review, p.out):          # 早期版本建的项目没有这些文件夹
+        d.mkdir(parents=True, exist_ok=True)
     lib, keep = p.library()
     terms = [(k, f, al) for k, f, al, _ in lib]
     origin = {E.squash(E.normalize(f)): s for _, f, _, s in lib}
@@ -407,14 +410,20 @@ def _run(p, pw, files, v, checked, by, progress, cache, ocr=None):
         if r.get("ocr"):            # 扫描件：和词库名称差一个字的，多半是识别错字，请人确认
             names = {E.squash(E.normalize(x)) for _, f, al in terms for x in [f] + al}
             r["suspects"] += [x for x in E.near(txt, names) if x not in v.ignored and x not in r["suspects"]]
-        if v.keep_amounts:
-            txt = m.show_amounts(txt)
-            if m.residual(txt, table, True):
-                r.update(status="residual", reason=tr("保留金额后复查有残留"))
+        if M.active(v):
+            known_ok = M.shown_names(v, r["suspects"])
+            r["suspects"] = [x for x in r["suspects"] if x not in known_ok]
+        txt, r["shown"] = M.render(txt, v)   # 先全部换成编号、查完残留，最后才按所选方式改写
+        v.shown.pop(r["fid"], None)
+        if r["shown"]:
+            left = m.residual(M.cover(txt, v), table)
+            if left:
+                r.update(status="residual", reason=tr("按所选脱敏方式改写后，复查有残留：") + "、".join(left))
                 continue
+            v.shown[r["fid"]] = hashlib.sha256(txt.encode("utf-8")).hexdigest()
         r["masked"] = texts[r["fid"]] = txt
         hits = {}
-        for t in E.TOKEN.findall(txt):
+        for t in E.TOKEN.findall((r["shown"] or {}).get("coded", txt)):      # 换成别的写法的也算一处替换
             hits[t] = hits.get(t, 0) + 1
         # 原文写法只放在内存结果里，供界面高亮；不写盘
         r["hits"] = hits
@@ -442,7 +451,7 @@ def _run(p, pw, files, v, checked, by, progress, cache, ocr=None):
             if r["wm_image"]:
                 w.writerow(["图片水印，未输出", r["key"], "%d 处，请看原件" % r["wm_image"]])
     n = [r["status"] for r in rs]
-    p.log("run", by=by, keep_amounts=v.keep_amounts, quick=p.quick, files=len(rs), ok=n.count("ok"), blocked=n.count("blocked"), residual=n.count("residual"),
+    p.log("run", by=by, keep_amounts=v.keep_amounts, methods=M.changed(v), items=len(v.items), quick=p.quick, files=len(rs), ok=n.count("ok"), blocked=n.count("blocked"), residual=n.count("residual"),
           watermark_files=sum(bool(r["wm"] or r["wm_image"]) for r in rs),
           image_watermark_checked=[r["fid"] for r in rs if r["wm_image"] and r["status"] == "ok"], auto=len(auto),
           ocr_files=[r["fid"] for r in rs if r.get("ocr") and r.get("fid")],
@@ -460,6 +469,11 @@ def cmd_run(a):
     pw = password(confirm=not p.vault.exists())
     v = open_vault(p, pw) if p.vault.exists() else E.Vault()
     v.keep_amounts = a.keep_amounts
+    for x in a.method or ():
+        k, _, how = x.partition("=")
+        if not any(k in g for g in M.GROUPS) or how not in M.choices(k):
+            die(tr("看不懂的脱敏方式：%s") % x)
+        M.put(v, k, how)
     rs, _ = run_project(p, pw, p.pdfs(), v=v, checked=True if a.image_watermark_checked else (),
                         by=a.image_watermark_checked or "")
     n = [r["status"] for r in rs]
@@ -470,6 +484,7 @@ def cmd_run(a):
 
 def release(p, v, reviewer, fids, shown=None):
     """放行指定文件。shown: {fid: 复核人实际看到的文本}，与磁盘不一致则不放行。返回 {fid: 拦下原因或 ''}。"""
+    p.out.mkdir(parents=True, exist_ok=True)
     lib, keep = p.library()
     terms = [(k, f, al) for k, f, al, _ in lib]
     # 用映射表里的全部名称再核一遍，包括自动识别的（后来列入“保留”的除外）
@@ -480,14 +495,16 @@ def release(p, v, reviewer, fids, shown=None):
         for ext in (".txt", ".xlsx"):
             (p.out / (fid + ext)).unlink(missing_ok=True)
         body = (p.review / (fid + ".txt")).read_bytes().decode("utf-8-sig")
-        left = m.residual(body, S.is_table(body), v.keep_amounts)
-        if shown is not None and shown.get(fid) != body:
+        left = m.residual(M.cover(body, v), S.is_table(body))
+        # 有内容不是编号时，规则分不清哪些是按所选方式写的、哪些是后来改的，必须和处理结果一字不差
+        moved = M.active(v) and fid in v.shown and v.shown[fid] != hashlib.sha256(body.encode("utf-8")).hexdigest()
+        if moved or (shown is not None and shown.get(fid) != body):
             left = [tr("待复核文件被改动过，请重新处理")]
         res[fid] = "、".join(left)
         if not left:
             data = body.encode("utf-8")
             if S.is_table(body):
-                S.write_xlsx(body, p.out / (fid + ".xlsx"), v.keep_amounts)
+                S.write_xlsx(body, p.out / (fid + ".xlsx"), M.of(v, "金额") == M.PLAIN)
             (p.out / (fid + ".txt")).write_bytes(data)
             hashes[fid] = hashlib.sha256(data).hexdigest()
     p.log("release", reviewer=reviewer, released=len(hashes), held=len(res) - len(hashes), sha256=hashes,
@@ -586,6 +603,10 @@ def cmd_restore(a):
     from chameleon import restore as R
     p = Project(a.project)
     v = open_vault(p, password())
+    if a.hold is not None:
+        v.hold = [x for x in re.split("[,，]", a.hold) if x]
+        if any(not any(k in g for g in M.GROUPS) for k in v.hold):
+            die(tr("没有这种类型：%s") % a.hold)
     src = Path(a.file)
     out, _, unknown = R.restore_text(src.read_text(encoding="utf-8-sig"), p.root, v)
     p.restored.mkdir(exist_ok=True)
@@ -613,9 +634,12 @@ def main():
             x.add_argument("--confirm", action="store_true")
         if name == "run":
             x.add_argument("--keep-amounts", action="store_true", help="不脱敏金额")
+            x.add_argument("--method", action="append", metavar="类型=方式",
+                           help="如 人员=partial、金额=approx；方式：token、partial、approx（仅金额）、hide、plain")
             x.add_argument("--image-watermark-checked", metavar="姓名", help="已人工确认图片水印不涉密")
         if name == "restore":
             x.add_argument("file")
+            x.add_argument("--hold", metavar="类型", help="不还原的类型，用逗号分开，如 人员,金额")
     x = sp.add_parser("survey")
     x.add_argument("dir")
     x.set_defaults(f=cmd_survey)

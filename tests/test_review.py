@@ -55,7 +55,7 @@ def test_inspector_lists_every_replacement_and_both_sides_highlight(win, tmp_pat
     win.step(1)
     assert win.pos == 0 and "第 1 / " in win.pos_label.text()
     a, b, tok = win.order[0]
-    assert masked[a:b] == tok and win.inspector.tree.currentItem().data(0, Qt.UserRole) == tok
+    assert masked[a:b] == tok and win.inspector.tree.tree.currentItem().data(0, Qt.UserRole) == tok
     win.jump(t)
     a, b, _ = win.order[win.pos]
     assert masked[a:b] == t

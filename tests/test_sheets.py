@@ -236,7 +236,7 @@ def test_ui_keep_amounts_toggle(win, tmp_path):  # noqa: F811
     pdf(tmp_path / "a.pdf", LINES)
     drop(win, tmp_path / "a.pdf")
     win.release_current()
-    win.keep.setChecked(True)
+    win.inspector.tree.kind_method.emit("金额", "plain")      # 金额一行的方式：不脱敏
     wait(win)
     t = win.mask.toPlainText()
     assert "1,234,567.89" in t or "1234567.89" in t

@@ -78,7 +78,28 @@ A **yellow “Possibly missed” box** means the app found a word that looks lik
 
 Select it with the mouse in the middle area and click **Add to word list** at the bottom left. The app reprocesses all files automatically. You can undo within 8 seconds.
 
-### 3.3 Release
+### 3.3 Choose another masking method (optional)
+
+By default everything becomes a number, and you don't need to change it. To choose, click **Masking: …** at the bottom left. Each type has its own setting:
+
+| Method | What the AI sees | Can step 5 restore it? |
+|---|---|---|
+| Numbered (default) | 【人员0001】 | Yes |
+| Partly hidden | 周\*\*, 138\*\*\*\*1234 | No |
+| Rough figure (amounts only) | 约53,000 | No |
+| Fully hidden | 【人员】 | No |
+| Not masked | The original | Not needed; the AI sees it |
+
+After a change all files are processed again, and released files need a new review. Whichever method you choose, the app first numbers everything and checks for leftovers, and only then applies your choice.
+
+**To change a single item** without touching its whole type:
+- **Leave it unmasked:** untick it in the list on the right. Tick it again to undo.
+- **Use another method:** right-click it (in the list, a table or the Text view) and choose one.
+- **Mask something extra:** select the text in the middle and click **Add to word list**. You can choose its masking method there too.
+
+A setting on a single item overrides its type and applies to every file in the project.
+
+### 3.4 Release
 
 When everything looks right, click the blue **Confirm N replacements, release** button at the bottom right (shortcut Ctrl+Enter, or Cmd+Enter on a Mac), then click the next file on the left.
 
@@ -127,7 +148,16 @@ When the AI has answered, click **③ Restore AI answer** at the top.
 
 ![Restore](images/en/08-restore.png)
 
-### 5.1 Calculations
+### 5.1 Restore only part of it (optional)
+
+Everything is restored by default. To share a result without showing some of the content:
+- click **Restoring: …** at the top left and untick whole types, such as people or amounts; or
+- untick a single item in the restored list on the right.
+
+Unticked items keep their number. If a formula uses an amount you chose not to restore, the whole formula is left as it is and no result is written.
+For a file you already dragged in, change the choice and click **Create the file again with this choice**. It is saved as a new copy; the earlier one stays in the “已还原” (restored) folder.
+
+### 5.2 Calculations
 
 The AI can't see the real amounts, so the text you attach tells it not to calculate. It writes formulas instead, such as `{{= 【金额0001】-【金额0002】 }}`. When you restore, the app puts the real amounts in and calculates the result on your computer.
 
