@@ -57,16 +57,18 @@ Opening the same folder again returns you to the same project.
 
 The app finds company names, people, amounts, account numbers, phone numbers and more, and replaces them with numbered placeholders such as 【公司0001】. Your job is to **check that the replacements are right and nothing was missed**.
 
-**Above every file there is a blue line starting with “Next: …”. Just do what it says.**
+**The line at the very bottom of the window, starting with “Next: …”, tells you what to do now. Just do what it says.**
 
-The screen has three parts:
-- **Left**: the file list and each file's status (To review / Possibly missed / Released).
-- **Middle**: on the left, the original with every replaced item marked in colour; on the right, the masked version, which is exactly what the AI will see.
-- **Right**: “Detected items”, every replacement grouped by type. Click any item to jump to it.
+The screen has three parts. Drag the gaps between them to resize:
+- **Left**: at the top, **Needs your decision** (only shown when there's something to decide); below it, the file list and each file's status (To review / Possibly missed / Released). Filter with **All / To do / Issues / Done**.
+- **Middle**: on the left, the original with every replaced item marked in colour; on the right, the masked version, which is exactly what the AI will see. At the top right, switch between **AI version / Original / Side by side**, and use **− ＋ Fit** to size the page.
+- **Right**: **What gets masked**, every name masked anywhere in the project, grouped by type. Click any item to jump to it.
+
+Use **− 100% ＋** at the top right of the window to make the whole screen bigger or smaller (shortcut Ctrl or Cmd with + or −).
 
 ### 3.1 Resolve “possibly missed” items first
 
-A **yellow “Possibly missed” box** means the app found a word that looks like a company short name but wasn't masked. You must resolve it before releasing:
+A **yellow “Possibly missed” box** at the top left means the app found a word that looks like a company short name but wasn't masked. You must resolve it before releasing:
 - If it **is** a short name, click **Add as short name**, then **Add and reprocess**.
 - If it **isn't** (for example 机械, “machinery”, inside 机械臂, “robot arm”), click **No**.
 
@@ -76,11 +78,16 @@ A **yellow “Possibly missed” box** means the app found a word that looks lik
 
 ### 3.2 If you see a name that was missed
 
-Select it with the mouse in the middle area and click **Add to word list** at the bottom left. The app reprocesses all files automatically. You can undo within 8 seconds.
+Select it with the mouse in the middle area. A **＋ Mask** button appears next to it; click it. You can also click **Add to word list** in the bottom bar. The app reprocesses all files automatically, and you can undo within 8 seconds.
 
-### 3.3 Choose another masking method (optional)
+You can also click **＋ Add** on the right, type the name and pick its type. Items you added are marked **New**.
 
-By default everything becomes a number, and you don't need to change it. To choose, click **Masking: …** at the bottom left. Each type has its own setting:
+### 3.3 Choose what to mask and how (optional)
+
+By default everything becomes a number, and you don't need to change it. **What gets masked** on the right is a tick-box tree:
+
+- **Ticked = masked, unticked = not masked** (the AI sees the original). Tick a type's row to change the whole type at once; hold Shift and click to tick a range.
+- **Method for a whole type**: click the button at the right of the type's row (it says **Numbered** by default) and choose one:
 
 | Method | What the AI sees | Can step 5 restore it? |
 |---|---|---|
@@ -90,14 +97,11 @@ By default everything becomes a number, and you don't need to change it. To choo
 | Fully hidden | 【人员】 | No |
 | Not masked | The original | Not needed; the AI sees it |
 
-After a change all files are processed again, and released files need a new review. Whichever method you choose, the app first numbers everything and checks for leftovers, and only then applies your choice.
+- **Method for a single item**: right-click it and choose one. A setting on a single item overrides its type.
+- **Find an item**: search by name or number at the top, or filter with **All / Masked / Not masked / New**.
+- **Import/Export**: import a list of names from CSV or Excel (type, name, short names…); export the word list (contains originals, keep it on this computer), or the number table (numbers, types and counts only, no originals, safe to share).
 
-**To change a single item** without touching its whole type:
-- **Leave it unmasked:** untick it in the list on the right. Tick it again to undo.
-- **Use another method:** right-click it (in the list, a table or the Text view) and choose one.
-- **Mask something extra:** select the text in the middle and click **Add to word list**. You can choose its masking method there too.
-
-A setting on a single item overrides its type and applies to every file in the project.
+After a change all files are processed again, and released files need a new review. Whichever method you choose, the app first numbers everything and checks for leftovers, and only then applies your choice. These settings apply to every file in the project.
 
 ### 3.4 Release
 
@@ -123,13 +127,16 @@ Excel and Word files work the same way, shown as tables or paragraphs:
 
 When all files are released, click **② Give to AI** at the top.
 
-1. Tick the files to send (all are ticked by default).
-2. Then either:
-   - click **Copy selection** and paste it into the AI chat, or
-   - click **Export package…** to get a zip file to upload to the AI.
-3. The first time, also copy the text under **Attach this text when sending to the AI** (the export package already includes it). It tells the AI not to change placeholders like 【公司0001】.
+This screen also has three parts:
+- **Left**: tick the files to send (all are ticked by default).
+- **Middle**: **What the AI receives**, everything that will be copied or packaged, word for word: numbers only, no original file names. Look it over before sending.
+- **Right**: **Give to the AI**, a note for the AI telling it not to change placeholders like 【公司0001】 and to write calculations as formulas. You can edit it. With **Put it first when copying** ticked, it's included when you copy.
 
-Every send is logged automatically as a batch, which is used later to check the AI's answer.
+Then either:
+- click **Copy, then paste to the AI** at the bottom right and paste into the AI chat, or
+- click **Export package…** to get a zip file to upload to the AI.
+
+Every send is logged automatically as a batch, which is used later to check the AI's answer. When the AI has answered, click **Got the AI's answer? Restore it →** at the bottom right.
 
 ![Give to AI](images/en/07-give-to-ai.png)
 
@@ -139,20 +146,20 @@ Every send is logged automatically as a batch, which is used later to check the 
 
 When the AI has answered, click **③ Restore AI answer** at the top.
 
-1. **Paste** the AI's answer on the left, or **drag in** the Word, Excel or text file the AI returned.
-2. The restored text appears on the right at once, with restored parts in colour.
-3. Check the **Check result** panel:
+1. On the left, click **Paste answer** (copy the AI's answer first), or **drag** the Word, Excel or text file the AI returned **into the box on the left**, or click **Choose files…**.
+2. The restored text appears in the middle at once, with restored parts in colour. At the top right, switch between **AI version / Restored / Side by side**.
+3. Check the **Check result** panel on the left:
    - **Red**: numbers that don't exist in this project, which were left as they are. Usually the AI changed them; compare with the AI's original.
    - **Orange**: numbers that were never sent to the AI. The AI may have made them up; please check.
-4. Click **Save restored result**. The file is saved in the project's “已还原” (restored) folder.
+4. Click **Save to "Restored"** at the bottom right. The file is saved in the project's “已还原” (restored) folder.
 
 ![Restore](images/en/08-restore.png)
 
 ### 5.1 Restore only part of it (optional)
 
-Everything is restored by default. To share a result without showing some of the content:
-- click **Restoring: …** at the top left and untick whole types, such as people or amounts; or
-- untick a single item in the restored list on the right.
+Everything is restored by default. To share a result without showing some of the content, use **What to restore** on the right:
+- untick a type's row to keep that whole type numbered, such as people or amounts; or
+- untick a single item. **Restore all** ticks everything again.
 
 Unticked items keep their number. If a formula uses an amount you chose not to restore, the whole formula is left as it is and no result is written.
 For a file you already dragged in, change the choice and click **Create the file again with this choice**. It is saved as a new copy; the earlier one stays in the “已还原” (restored) folder.
