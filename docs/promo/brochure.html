@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>脱敏与还原 · 功能介绍</title>
+<style>
+@page { size: A4; margin: 0; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; color: #1f2937; font-size: 9.6pt; line-height: 1.55; }
+.page { width: 210mm; height: 297mm; position: relative; overflow: hidden; page-break-after: always; }
+.page:last-child { page-break-after: auto; }
+.hero { background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 70%, #2563eb 100%); color: white; padding: 15mm 15mm 10mm; height: 112mm; position: relative; }
+.brand { display: flex; align-items: center; gap: 4mm; }
+.brand img { width: 14mm; height: 14mm; border-radius: 3mm; }
+.brand b { font-size: 15pt; letter-spacing: .5pt; }
+.brand span { font-size: 9pt; color: #bfdbfe; margin-left: 2mm; }
+.hero h1 { font-size: 26pt; line-height: 1.25; margin: 9mm 0 3mm; font-weight: 800; }
+.hero h1 em { font-style: normal; color: #93c5fd; }
+.hero p.lead { font-size: 11pt; color: #dbeafe; margin: 0; max-width: 92mm; }
+.hero h1 { max-width: 100mm; } .pills { max-width: 112mm; }
+.pills { display: flex; gap: 2.5mm; margin-top: 6mm; flex-wrap: wrap; }
+.pills span { border: 1px solid rgba(255,255,255,.35); border-radius: 20mm; padding: 1mm 3.5mm; font-size: 8.6pt; color: #e0e7ff; }
+.shot-hero { position: absolute; right: -16mm; top: 34mm; width: 96mm; border-radius: 3mm; box-shadow: 0 6mm 14mm rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.25); }
+.steps { display: flex; gap: 4mm; padding: 6mm 15mm 0; }
+.step { flex: 1; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 3mm; padding: 4mm 4mm 3.5mm; }
+.step .n { display: inline-block; width: 6.5mm; height: 6.5mm; border-radius: 50%; background: #2563eb; color: white; text-align: center; line-height: 6.5mm; font-weight: 700; font-size: 9pt; margin-right: 2mm; }
+.step b { font-size: 11pt; color: #0f172a; }
+.step p { margin: 2mm 0 0; color: #475569; font-size: 8.8pt; }
+h2 { font-size: 14pt; color: #0f172a; margin: 7mm 15mm 3.5mm; }
+h2 small { font-size: 9pt; color: #64748b; font-weight: 400; margin-left: 3mm; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4.5mm 6mm; padding: 0 15mm; }
+.feat { display: flex; gap: 3.5mm; align-items: flex-start; }
+.feat .ic { flex: none; width: 8mm; height: 8mm; border-radius: 2mm; background: #dbeafe; color: #1d4ed8; font-weight: 800; text-align: center; line-height: 8mm; font-size: 9pt; }
+.feat b { display: block; font-size: 10.4pt; color: #0f172a; margin-bottom: .6mm; }
+.feat p { margin: 0; color: #475569; font-size: 8.8pt; }
+.safe { margin: 7mm 15mm 0; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 3mm; padding: 4mm 5mm; display: flex; gap: 6mm; }
+.safe div { flex: 1; }
+.safe b { color: #065f46; font-size: 10pt; display: block; }
+.safe p { margin: .8mm 0 0; color: #047857; font-size: 8.6pt; }
+.foot { position: absolute; left: 15mm; right: 15mm; bottom: 9mm; display: flex; justify-content: space-between; color: #64748b; font-size: 8.2pt; border-top: 1px solid #e2e8f0; padding-top: 3mm; }
+.foot b { color: #1e3a8a; }
+/* 第 2 页 */
+.p2 { padding: 13mm 15mm 0; }
+.p2 h2 { margin: 0 0 4mm; }
+.row { display: flex; gap: 6mm; margin-bottom: 5mm; align-items: center; }
+.row.rev { flex-direction: row-reverse; }
+.row img { width: 94mm; border-radius: 2.5mm; border: 1px solid #e2e8f0; box-shadow: 0 1.5mm 5mm rgba(15,23,42,.12); }
+.row .txt { flex: 1; }
+.row .tag { display: inline-block; font-size: 8pt; font-weight: 700; color: #1d4ed8; background: #dbeafe; border-radius: 1.5mm; padding: .5mm 2mm; margin-bottom: 1.5mm; }
+.row h3 { margin: 0 0 2mm; font-size: 12.5pt; color: #0f172a; }
+.row ul { margin: 0; padding-left: 4.5mm; color: #475569; font-size: 9pt; }
+.row li { margin: .8mm 0; }
+.note { color: #94a3b8; font-size: 7.8pt; margin-top: -2mm; }
+</style>
+</head>
+<body>
+
+<section class="page">
+  <div class="hero">
+    <div class="brand"><img src="{ROOT}/chameleon/app/assets/app.png"><b>脱敏与还原</b><span>离线 · 开源免费 · Windows / Mac</span></div>
+    <h1>资料交给 AI 之前，<br><em>真实信息</em>留在电脑里</h1>
+    <p class="lead">把 PDF、Word、Excel 里的公司名、人名、金额、账号自动换成编号，复核后交给 AI；AI 回答完，一键换回真实内容。</p>
+    <div class="pills"><span>全程离线，不联网</span><span>原件只读，不改动</span><span>对照表加密保存</span><span>每一步都有记录</span></div>
+    <img class="shot-hero" src="{IMG}/03-review-suspect.png">
+  </div>
+
+  <div class="steps">
+    <div class="step"><span class="n">1</span><b>打开文件夹</b><p>文件夹名就是项目名，不用填表。确认不含涉密文件，自动脱敏。</p></div>
+    <div class="step"><span class="n">2</span><b>复核，交给 AI</b><p>左右对照看一遍，放行。AI 会收到什么，发之前一字不差先给你看。</p></div>
+    <div class="step"><span class="n">3</span><b>还原 AI 回答</b><p>粘贴回答或拖入 AI 生成的 Excel、Word，编号换回真实名称和金额。</p></div>
+  </div>
+
+  <h2>主要功能<small>为不熟悉电脑的审计人员设计：照着屏幕下方的“下一步”做就行</small></h2>
+  <div class="grid">
+    <div class="feat"><div class="ic">01</div><div><b>自动识别脱敏</b><p>公司、人名、金额、账号、电话、邮箱、地址。内置央企、军工、银行、监管机构词库；同一名称全项目同一编号。</p></div></div>
+    <div class="feat"><div class="ic">02</div><div><b>遮哪些、怎么遮，由你决定</b><p>勾选树按类型整组或逐项勾选；可选编号、部分遮住、约数、隐藏或不遮。可搜索、添加、导入导出名单。</p></div></div>
+    <div class="feat"><div class="ic">03</div><div><b>左右对照，漏了会提醒</b><p>原件与 AI 版并排，或只看一边，可放大缩小。像简称却没被替换的词，标成“可能漏掉”，确认后才能放行。</p></div></div>
+    <div class="feat"><div class="ic">04</div><div><b>发之前看清楚</b><p>中间显示 AI 会收到的全部内容；给 AI 的说明可改。一键复制，或导出只含编号的外发包。</p></div></div>
+    <div class="feat"><div class="ic">05</div><div><b>一键还原，金额本机精算</b><p>AI 写算式，软件代入真实金额精确计算。Excel 公式照样能算，Word 格式不变。</p></div></div>
+    <div class="feat"><div class="ic">06</div><div><b>还原哪些，也由你选</b><p>去掉勾的保持编号，结果拿给别人看也不露名字；AI 自己编的编号会提醒核对。</p></div></div>
+    <div class="feat"><div class="ic">07</div><div><b>加密保存，密码可选</b><p>对照表只加密存在本机。默认不设密码；设个密码，换台电脑也能还原。</p></div></div>
+    <div class="feat"><div class="ic">08</div><div><b>全程留痕，可以追溯</b><p>谁、何时放行哪份文件，每次外发的批次、文件指纹，都有记录；操作记录不含原文，可直接放进底稿。</p></div></div>
+  </div>
+
+  <div class="safe">
+    <div><b>不联网</b><p>处理全在本机完成，不上传任何内容。</p></div>
+    <div><b>不改原件</b><p>原件只读取，结果另存到项目文件夹。</p></div>
+    <div><b>涉密不进</b><p>发现涉密字样立即停止。涉密项目不得使用。</p></div>
+  </div>
+
+  <div class="foot"><span>下载与源码：<b>github.com/lookou/chameleon</b>　·　Apache-2.0 开源</span><span>图中公司、人名、金额均为虚构</span></div>
+</section>
+
+<section class="page">
+  <div class="p2">
+    <h2>一屏看懂每一步</h2>
+    <div class="row">
+      <img src="{IMG}/05-review-ready.png">
+      <div class="txt"><span class="tag">① 复核</span><h3>原件和 AI 版，左右对照</h3>
+        <ul><li>替换的地方两边同色标出，点右侧任一项跳到原文位置</li><li>右边勾选树：整个项目一起生效，按类型或逐项改</li><li>选中漏掉的名称，点“＋ 遮住”，所有文件自动更新</li></ul></div>
+    </div>
+    <div class="row rev">
+      <img src="{IMG}/07-give-to-ai.png">
+      <div class="txt"><span class="tag">② 交给 AI</span><h3>AI 会收到的，一字不差先看</h3>
+        <ul><li>只有放行过的文件能交出，只含编号，没有原文件名</li><li>附给 AI 的说明可以改：保留编号、金额写成算式</li><li>每次外发自动记一个批次，还原时用来核对</li></ul></div>
+    </div>
+    <div class="row">
+      <img src="{IMG}/08-restore.png">
+      <div class="txt"><span class="tag">③ 还原</span><h3>粘贴回答，马上换回真实内容</h3>
+        <ul><li>AI 回答与还原结果并排显示，还原处彩色标出</li><li>本项目没有的编号标红，没发给过 AI 的标橙</li><li>右边选择还原哪些，存进项目的“已还原”文件夹</li></ul></div>
+    </div>
+    <div class="row rev">
+      <img src="{IMG}/09-records.png">
+      <div class="txt"><span class="tag">留痕</span><h3>每个编号从哪来、到哪去</h3>
+        <ul><li>来源、所在文件、哪次外发、还原过几次</li><li>操作记录按时间列出，只有编号和指纹</li><li>都能导出 Excel，方便归档</li></ul></div>
+    </div>
+  </div>
+  <div class="foot"><span><b>脱敏与还原</b>　全程离线 · 原件只读 · 开源免费</span><span>github.com/lookou/chameleon</span></div>
+</section>
+
+</body>
+</html>
