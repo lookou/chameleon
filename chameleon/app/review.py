@@ -12,7 +12,7 @@ from chameleon.i18n import kind, tr
 
 from . import icons, theme
 from .choices import Choice
-from .widgets import Pane, button, chip, label
+from .widgets import Pane, button, chip, hbox, label
 
 KIND_ORDER = ["公司", "单位", "人员", "地址", "项目", "账号", "证件", "电话", "邮箱", "编号", "金额", "其他"]
 NUMERIC = {"金额", "账号", "证件", "电话", "编号"}
@@ -183,6 +183,8 @@ class Inspector(QFrame):
     trace = Signal(str)
     add_suspect = Signal(str)
     ignore_suspect = Signal(str)
+    find_suspect = Signal(str)         # 点了可能漏掉的词：跳到原文里它出现的地方（再点跳到下一处）
+    ignore_all = Signal()              # 这份文件里可能漏掉的词全部确认“不是”
 
     def __init__(self):
         super().__init__(objectName="card")
@@ -200,10 +202,15 @@ class Inspector(QFrame):
         sl.setSpacing(6)
         self.sus_title = label("", "h3")
         sl.addWidget(self.sus_title)
-        sl.addWidget(label(tr("像公司简称，但没有被替换。逐个确认后才能放行。")))
+        sl.addWidget(label(tr("像公司简称，但没有被替换。逐个确认后才能放行。") + "\n"
+                           + tr("1. 点词语，跳到原文里它出现的地方看上下文（再点跳到下一处）\n"
+                                "2. 是公司简称：点“加为简称”；不是：点“不是”；都不是：点下面的“全部不是”")))
         self.sus_rows = QVBoxLayout()
         self.sus_rows.setSpacing(4)
         sl.addLayout(self.sus_rows)
+        self.sus_all = button(tr("全部不是"), lambda: self.ignore_all.emit(), "ghost")
+        self.sus_all.setToolTip(tr("这些词都不是公司简称（例如科目名称、普通词语）：一次全部确认，可以撤销"))
+        sl.addLayout(hbox(self.sus_all, stretch_at=1))
         lay.addWidget(self.sus)
 
         from .masktree import MaskTree
@@ -238,10 +245,14 @@ class Inspector(QFrame):
         sus = ((r or {}).get("suspects") or []) if state == "wait" else []
         self.sus.setVisible(bool(sus))
         self.sus_title.setText(tr("这份文件可能漏掉 %d 处") % len(sus))
+        self.sus_all.setVisible(len(sus) > 1)
+        self.sus_all.setText(tr("全部不是（%d 个）") % len(sus))
         for s in sus:
             row = QHBoxLayout()
             row.setSpacing(6)
-            row.addWidget(label(s, "h3", wrap=False), 1)
+            w = button(s + "  ↗", lambda s=s: self.find_suspect.emit(s), "link")
+            w.setToolTip(tr("跳到原文里“%s”出现的地方；再点一次跳到下一处") % s)
+            row.addWidget(w, 1, Qt.AlignLeft)
             a = button(tr("加为简称"), lambda s=s: self.add_suspect.emit(s))
             b = button(tr("不是"), lambda s=s: self.ignore_suspect.emit(s), "ghost")
             b.setToolTip(tr("确认这里不是简称，不替换（会记在操作日志里）"))

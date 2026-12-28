@@ -24,7 +24,7 @@ from chameleon import sheets as S
 from chameleon import tuomin as T
 from chameleon.i18n import kind as kind_name, tr
 
-from . import icons, keychain, theme
+from . import advice, icons, keychain, theme
 from .masktree import MaskTree, Row
 from .start import ReleaseGate, StartCard
 from .widgets import (Banner, ClickLabel, Grid, GridView, Pane, Tokens, button, card, chip, hbox, label, titled,
@@ -192,6 +192,8 @@ class Window(QMainWindow):
         self.scan_btn = button(tr("重新扫描"), self.scan, "ghostSmall", "refresh")
         self.scan_btn.setToolTip(tr("原件文件夹里新增或修改了文件时点这里"))
         self.scan_btn.setVisible(bool(src))
+        self.okall_btn = button(tr("批量放行…"), lambda: self.release_many(), "ghostSmall", "check")
+        self.okall_btn.setToolTip(tr("一次放行所有可以放行的文件（不重要的内容不用一份份点）"))
         self.filter = "all"
         self.filters = QButtonGroup(self)
         self.filter_btns = {}
@@ -228,7 +230,8 @@ class Window(QMainWindow):
         self.decide_title = label(tr("要你决定"), "h3")
         left, ll = card(self.decide_title, hbox(self.files_title, self.count, stretch_at=1), self.done_bar, fseg,
                         hbox(self.busy, self.ocr_stop, stretch_at=1), self.bar, self.list,
-                        self.list_empty, self.drop, hbox(self.scan_btn, self.remove_btn, stretch_at=2), margins=10, spacing=6)
+                        self.list_empty, self.drop, hbox(self.scan_btn, self.remove_btn, self.okall_btn, stretch_at=2),
+                        margins=10, spacing=6)
         ll.setStretch(ll.indexOf(self.list), 1)
         left.setMinimumWidth(240)
         self.left_lay = ll
@@ -247,16 +250,15 @@ class Window(QMainWindow):
         self.b_entity = Banner("info", tr("哪家是被审计单位？"), "", tr("选择…"), self.ask_entity, below=True)
         self.b_entity.add_action(button(tr("以后再说"), self.entity_dismiss, "ghost"))
         self.b_entity.hide()
-        self.b_stop = Banner("danger", tr("这份文件没有输出"))
-        self.b_wm = Banner("warning", tr("有图片水印，文字读不出"), tr("请打开原件看一眼，确认水印不涉密后才能继续。"),
-                           tr("已看原件，不涉密"), self.check_wm)
-        self.wm_btn = self.b_wm.action
+        # 每条警告都写清楚下一步：标题 + 原因 + 编号步骤（advice.py），并给“打开原件”（只用系统默认程序打开看，不改原件）
+        self.b_stop = Banner("danger", tr("这份文件没有输出"), "", tr("打开这份原件"), self.open_original, below=True)
+        self.b_wm = Banner("warning", *advice.watermark(), tr("打开这份原件"), self.open_original, below=True)
+        self.wm_btn = button(tr("已看原件，不涉密"), self.check_wm, "primary")
+        self.b_wm.add_action(self.wm_btn)
         self.b_ocr = Banner("info", tr("扫描件，需要文字识别"), "", tr("识别这份"), lambda: self.run_ocr([self.current()]))
         self.ocr_btn = self.b_ocr.action
         self.ocr_all_btn = button(tr("识别全部扫描件"), lambda: self.run_ocr(self.files), "ghost")
         self.b_ocr.layout().addWidget(self.ocr_all_btn, 0, Qt.AlignVCenter)
-        self.ocr_install_btn = button(tr("安装文字识别…"), self.install_ocr, "primary")
-        self.b_ocr.layout().addWidget(self.ocr_install_btn, 0, Qt.AlignVCenter)
         self.b_stop.hide()
         self.b_wm.hide()
         self.b_ocr.hide()
@@ -390,6 +392,9 @@ class Window(QMainWindow):
         self.item_timer.timeout.connect(self.apply_items)
         self.inspector.add_suspect.connect(self.add_suspect)
         self.inspector.ignore_suspect.connect(self.ignore_suspect)
+        self.inspector.find_suspect.connect(self.find_suspect)
+        self.inspector.ignore_all.connect(self.ignore_all_suspects)
+        self.sus_pos = {}
         page1 = QSplitter()
         page1.setHandleWidth(12)
         page1.addWidget(left)
@@ -532,8 +537,8 @@ class Window(QMainWindow):
         mid3, m3l = card(hbox(self.r_title, self.r_text_btn, self.rside_seg, stretch_at=1), self.rview, margins=10, spacing=6)
         m3l.setStretch(1, 1)
         self.r_ok = chip("", "success")
-        self.r_bad = Banner("danger", "", tr("这些编号在本项目里不存在，没有还原，原样保留。多半是 AI 改了编号，请对照 AI 原文核对。"))
-        self.r_unsent = Banner("warning", "", tr("这些编号属于本项目，但从没发给过 AI。可能是 AI 自己编的，还原出来的名称不一定对，请核对。"))
+        self.r_bad = Banner("danger", "", advice.restore_bad())
+        self.r_unsent = Banner("warning", "", advice.restore_unsent())
         self.r_issue = QListWidget(objectName="files")
         self.r_issue.itemClicked.connect(self.goto_issue)
         self.r_issue.setMaximumHeight(140)
@@ -768,7 +773,7 @@ class Window(QMainWindow):
         try:
             n = T.send_batch(self.p, fids, self.who, method)
         except OSError as e:
-            QMessageBox.warning(self, tr("外发记录"), tr("记录失败：%s") % e)
+            QMessageBox.warning(self, tr("外发记录"), tr("记录失败：%s") % advice.err(e))
             return 0
         if self.tabs.currentIndex() == 1:
             self.fill_give()
@@ -795,7 +800,7 @@ class Window(QMainWindow):
         try:
             out = T.export_zip(self.p, fids, dst, self.prompt_text())
         except OSError as e:
-            return QMessageBox.warning(self, tr("外发包"), tr("导出失败：%s") % e)
+            return QMessageBox.warning(self, tr("外发包"), tr("导出失败：%s") % advice.err(e))
         self.send(fids, "外发包")
         toast(self, tr("已导出 %d 份到 %s") % (len(fids), out.name), tr("打开所在文件夹"),
               lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(out.parent))), ms=6000)
@@ -925,7 +930,7 @@ class Window(QMainWindow):
                 self.p.save_vault(self.v, pw)
                 O.save_cache(self.p, pw, self.ocr_cache)
             except OSError as e:
-                return self.gate.fail(tr("保存失败：%s") % e)
+                return self.gate.fail(tr("保存失败：%s") % advice.err(e))
             self.pw = pw
             self.p.log("password_set", by=self.who, device_key=device)
         self.gate.hide()
@@ -933,8 +938,8 @@ class Window(QMainWindow):
             toast(self, tr("已记下被审计单位，正在重新处理。处理完请再看一眼，然后放行"))
             self.start()
         elif self.gate_release:
-            self.gate_release = False
-            self.release_current()
+            batch, self.gate_release = self.gate_release == "batch", False
+            self.release_many(confirmed=True) if batch else self.release_current()
         else:
             self.show_current()
 
@@ -1061,29 +1066,27 @@ class Window(QMainWindow):
         self.pending = False
         self.start()                    # 用识别结果重新脱敏
 
-    def install_ocr(self):
-        from .dialogs import install_ocr
-        ok, _ = install_ocr(self)
+    def open_original(self):
+        """用系统默认程序打开原件看（WPS、Office、PDF 阅读器），本软件不改原件。"""
         f = self.current()
-        if ok and f in self.results:
-            self.ocr_banner(self.results[f])
+        if f and Path(f).exists():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(f)))
+        else:
+            toast(self, tr("找不到原件，可能已被移动或删除"))
 
     def ocr_banner(self, r):
         n = len(r.get("scan_pages") or [])
         all_pages = sum(len(x.get("scan_pages") or []) for x in self.results.values() if x.get("need_ocr"))
         if self.ocr_worker:
-            self.b_ocr.set(tr("扫描件，正在识别"), tr("识别在本机进行，不联网。识别出的文字同样替换、复查，然后请对照原图复核。"))
+            self.b_ocr.set(tr("扫描件，正在识别"), tr("识别在本机进行，不联网。识别完后，切到“版面”对照原图核对识别出的字，再放行。"))
         elif O.available():
             self.b_ocr.set(tr("扫描件 %d 页，需要文字识别") % n,
-                           tr("预计%s（全部扫描件共 %d 页，%s）。识别在本机进行，不联网，会占用一部分 CPU；"
-                           "识别出的文字同样替换、复查，然后请对照原图复核。")
-                           % (O.describe_time(O.estimate(n)), all_pages, O.describe_time(O.estimate(all_pages))))
+                           tr("预计%s（全部扫描件共 %d 页，%s）。识别在本机进行，不联网，会占用一部分 CPU。")
+                           % (O.describe_time(O.estimate(n)), all_pages, O.describe_time(O.estimate(all_pages)))
+                           + "\n" + advice.ocr_ready(O.describe_time(O.estimate(n))))
         else:
-            self.b_ocr.set(tr("扫描件 %d 页，需要文字识别") % n,
-                           tr("这是扫描件，要先识别出文字。识别功能需要先安装一次（点右边“安装文字识别…”，"
-                              "选择和软件一起拿到的 OCR 组件包）。不识别的话，这份文件不会给 AI。"))
+            self.b_ocr.set(tr("扫描件 %d 页，文字识别用不了") % n, advice.ocr_missing())
         ready = O.available()
-        self.ocr_install_btn.setVisible(not ready)
         self.ocr_btn.setVisible(ready)
         self.ocr_all_btn.setVisible(ready)
         self.ocr_btn.setEnabled(O.available() and not self.ocr_worker and not self.worker)
@@ -1233,8 +1236,9 @@ class Window(QMainWindow):
             self.ospans = find_spans(self.otext, r)
             self.order = mask_spans(r)
             sus = r.get("suspects") or []
+            left = [x for _, x in r.get("left") or []]          # 复查发现没遮住的：在原文里标出来，好找
             done = [x for xs in self.ospans.values() for x in xs]
-            self.owarn = [(a, b) for a, b in word_spans(self.otext, sus)
+            self.owarn = [(a, b) for a, b in word_spans(self.otext, sus + left)
                           if not any(c <= a and b <= d for c, d in done)]
             # 大文件在版面视图里先不填文字视图（填几十万字要好几秒），切到“文字”时再填
             if self.view_mode == "layout" and len(r["masked"]) > BIG_TEXT:
@@ -1253,7 +1257,7 @@ class Window(QMainWindow):
         if r and r.get("need_ocr"):
             self.ocr_banner(r)
         if r and r["status"] != "ok":
-            self.b_stop.set(tr("这份文件没有输出"), r["reason"])
+            self.b_stop.set(*advice.stop(r))
         self.b_wm.setVisible(bool(r and r.get("need_check")))
         info = self.notes(r) if r else (tr("正在处理，请稍候…") if self.worker else "")
         self.inspector.show_file(r, info, s)
@@ -1478,6 +1482,9 @@ class Window(QMainWindow):
         self.term_btn.setEnabled(idle and bool(r))
         self.wm_btn.setEnabled(idle)
         self.remove_btn.setEnabled(idle and bool(f))
+        ready = self.batch_ready()
+        self.okall_btn.setEnabled(idle and bool(ready))
+        self.okall_btn.setText(tr("批量放行（%d）…") % len(ready) if ready else tr("批量放行…"))
         self.inspector.tree.setEnabled(idle)
         for x in (self.prev_btn, self.next_btn):
             x.setEnabled(bool(self.nav()))
@@ -1598,6 +1605,35 @@ class Window(QMainWindow):
             self.p.log("suspect_unignored", by=self.who, n=1)
             self.start()
 
+    def ignore_all_suspects(self):
+        """这份文件里可能漏掉的词一次全部确认“不是简称”（不重要的内容不用一个个点）。可以撤销。"""
+        r = self.results.get(self.current())
+        words = list((r or {}).get("suspects") or [])
+        if self.worker or not words:
+            return
+        if QMessageBox.question(self, tr("全部不是"), tr("确认这 %d 个词都不是公司简称、不用遮住？\n%s\n\n"
+                                                         "确认后它们原样交给 AI。点了还可以撤销。")
+                                % (len(words), "、".join(words[:12]) + ("…" if len(words) > 12 else ""))) != QMessageBox.Yes:
+            return
+        self.v.ignored.extend(w for w in words if w not in self.v.ignored)
+        self.p.save_vault(self.v, self.pw)
+        self.p.log("suspect_ignored", by=self.who, n=len(words))
+        for x in self.results.values():
+            if x.get("suspects"):
+                x["suspects"] = [w for w in x["suspects"] if w not in words]
+        self.refill()
+        toast(self, tr("已确认 %d 个词都不是简称") % len(words), tr("撤销"), lambda: self.unignore_all(words), ms=8000)
+
+    def unignore_all(self, words):
+        back = [w for w in words if w in self.v.ignored]
+        if not back:
+            return
+        for w in back:
+            self.v.ignored.remove(w)
+        self.p.save_vault(self.v, self.pw)
+        self.p.log("suspect_unignored", by=self.who, n=len(back))
+        self.start()
+
     def save_term(self, kind, text, same=None, common=False, method=""):
         if len(text) < 2 or E.TOKEN.search(text):
             toast(self, tr("内容至少 2 个字，且不能包含占位符"))
@@ -1613,7 +1649,7 @@ class Window(QMainWindow):
             if common:
                 T.add_common(same[0] if same else kind, same[1] if same else text, [text] if same else [])
         except (T.Stop, OSError) as e:
-            QMessageBox.warning(self, tr("词库"), tr("保存失败：%s\n词库是否正在 Excel 中打开？") % e)
+            QMessageBox.warning(self, tr("词库"), advice.terms_failed(e))
             return
         if method and not same:                # 先占好编号，才能单独指定方式
             key = E.squash(E.normalize(text))
@@ -1638,7 +1674,7 @@ class Window(QMainWindow):
             if snap["common"] is not None:
                 L.write_csv(L.path(L.DEFAULT), snap["common"])
         except OSError as e:
-            QMessageBox.warning(self, tr("词库"), tr("撤销失败：%s") % e)
+            QMessageBox.warning(self, tr("词库"), tr("撤销失败：%s") % advice.err(e))
             return
         sent = "".join(f.read_bytes().decode("utf-8") for f in self.p.out.glob("文件*.txt")) if self.p.out.exists() else ""
         for t in set(self.v.by_token) - snap["tokens"]:
@@ -1712,6 +1748,52 @@ class Window(QMainWindow):
             how = M.of(self.v, t[1:3])
             self.set_item(t, (M.TOKEN if how == M.PLAIN else how) if on else M.PLAIN)
 
+    def suspect_hits(self, r, word):
+        """可能漏掉的词在原文里的位置。复查时是把空白去掉比的，所以字之间允许有空白、换行。
+        文字：[(起, 止)]（self.otext 里）；表格：[(工作表, 行, 列)]。"""
+        pat = re.compile(r"\s*".join(re.escape(c) for c in word))
+        if "sheets" in r:
+            def still(si, ri, ci):          # 给 AI 的那一格里还看得到这个词（全称里的已经换成编号了）
+                try:
+                    return bool(pat.search(self.coded[si][1][ri][ci]))
+                except IndexError:
+                    return True
+            return [(si, ri, ci) for si, s in enumerate(r["sheets"]) for ri, row in enumerate(s["rows"])
+                    for ci, (t, _) in enumerate(row) if t and pat.search(str(t)) and still(si, ri, ci)]
+        done = [x for xs in self.ospans.values() for x in xs]          # 已经替换掉的（如全称里的那两个字）不算
+        return [m.span() for m in pat.finditer(self.otext)
+                if not any(c <= m.start() and m.end() <= d for c, d in done)]
+
+    def find_suspect(self, word):
+        """跳到原文里这个词出现的地方，好看上下文再决定；再点一次跳到下一处。"""
+        r = self.results.get(self.current())
+        if not r:
+            return
+        if "sheets" not in r and self.in_layout():
+            self.set_view("text")               # 文字视图里能标出位置、看前后文
+        hits = self.suspect_hits(r, word)
+        if not hits:
+            return toast(self, tr("原文里没找到“%s”，它可能被拆在两个地方（比如跨了格子）") % word)
+        key = (str(self.current()), word)                # 每份文件、每个词各记各的
+        k = (self.sus_pos.get(key, -1) + 1) % len(hits)
+        self.sus_pos[key] = k
+        if "sheets" in r:
+            si, ri, ci = hits[k]
+            if self.sheet.currentIndex() != si:
+                self.sheet.setCurrentIndex(si)
+            for view in (self.gorig, self.gmask):
+                ix = view.model().index(ri, ci)
+                if ix.isValid():
+                    view.setCurrentIndex(ix)
+                    view.scrollTo(ix, QAbstractItemView.PositionAtCenter)
+        else:
+            a, b = hits[k]
+            self.syncing = True
+            mark_pane(self.orig, self.ospans, (a, b), self.owarn)
+            self.center(self.orig, a)
+            self.syncing = False
+        toast(self, tr("“%s”：第 %d / %d 处（再点一次看下一处）") % (word, k + 1, len(hits)))
+
     def pick_token(self, t):
         """点了树里一项：跳到它在文中的位置；这份文件里没有就换到有它的那份。"""
         if not any(x[-1] == t for x in self.nav()):
@@ -1755,7 +1837,7 @@ class Window(QMainWindow):
             for k, full, al in new:
                 self.p.add_term(k, full, al)
         except (T.Stop, OSError) as e:
-            QMessageBox.warning(self, tr("词库"), tr("保存失败：%s\n词库是否正在 Excel 中打开？") % e)
+            QMessageBox.warning(self, tr("词库"), advice.terms_failed(e))
             return 0
         self.p.log("terms_imported", by=self.who, n=len(new), skipped=len(skipped))
         left = len(rows) - len(new) + len(skipped)
@@ -1795,7 +1877,7 @@ class Window(QMainWindow):
                             w.writerow([t, kind_name(t[1:3]), M.names()[M.of_item(self.v, t)], hits[t]])
                 n = len(hits)
         except (OSError, L.Error) as e:
-            QMessageBox.warning(self, tr("导出"), tr("导出失败：%s") % e)
+            QMessageBox.warning(self, tr("导出"), tr("导出失败：%s") % advice.err(e))
             return None
         self.p.log("terms_exported" if what == "terms" else "table_exported", by=self.who, n=n)
         toast(self, tr("已导出 %d 项：%s") % (n, Path(dst).name) + (tr("（含原文，只留在本机）") if what == "terms" else ""), ms=6000)
@@ -1845,9 +1927,11 @@ class Window(QMainWindow):
         try:
             why = T.release(self.p, self.v, self.who, [r["fid"]], {r["fid"]: r["masked"]})[r["fid"]]
         except (T.Stop, OSError) as e:
-            why = str(e)
+            QMessageBox.warning(self, tr("未放行"), advice.err(e))
+            return
         if why:
-            QMessageBox.warning(self, tr("未放行"), why)
+            if QMessageBox.question(self, tr("这份文件没有放行"), advice.release_held(why)) == QMessageBox.Yes:
+                self.start()
             return
         order = [x for x in self.files]
         i = order.index(f)
@@ -1862,6 +1946,50 @@ class Window(QMainWindow):
                 if it.data(Qt.UserRole) == str(nxt) and not it.isHidden():
                     self.list.setCurrentRow(k)
                     break
+
+    def batch_ready(self):
+        """能一次放行的：处理好了、等复核、没有“可能漏掉”的。有问题的、有可能漏掉的都不算。"""
+        return [f for f in self.files if self.state(f) == "wait" and not self.results[f].get("suspects")]
+
+    def release_many(self, confirmed=False):
+        """批量放行：问一次，按同样的最后复查一次放行多份。每份照常记进操作日志。"""
+        if self.tabs.currentIndex() != 0 or self.worker:
+            return
+        if self.item_todo:                     # 刚改的还没生效，先处理完再放行
+            self.apply_items()
+            return
+        ready = self.batch_ready()
+        if not ready:
+            return
+        sus = sum(1 for f in self.files if self.state(f) == "wait" and self.results[f].get("suspects"))
+        bad = sum(1 for f in self.files if self.state(f) in ("blocked", "residual"))
+        skip = [tr("有“可能漏掉”的 %d 份") % sus] * bool(sus) + [tr("无法处理的 %d 份") % bad] * bool(bad)
+        text = (tr("一次放行这 %d 份文件，放行后就能交给 AI：") % len(ready) + "\n"
+                + "\n".join("· " + f.name for f in ready[:8]) + ("\n…" if len(ready) > 8 else "") + "\n\n"
+                + advice.numbered([tr("确认这些文件你都看过一眼，替换得没问题"),
+                                   tr("点“是”一次放行；放行前软件照常再复查一遍，没通过的不会放行")])
+                + ("\n\n" + tr("%s不会放行，要单独处理。") % tr("、").join(skip) if skip else ""))
+        if not confirmed and QMessageBox.question(self, tr("批量放行"), text) != QMessageBox.Yes:
+            return
+        ent, need_pw = self.needs()
+        if ent or need_pw:                      # 第一次放行：缺什么问什么，页内完成，完了接着批量放行
+            self.gate_release = "batch"
+            self.b_entity.hide()
+            self.guide.hide()
+            self.gate.open(ent, need_pw, self.entity_names(), release=True)
+            return
+        fids = {self.results[f]["fid"]: f for f in ready}
+        try:
+            res = T.release(self.p, self.v, self.who, list(fids), {fid: self.results[f]["masked"] for fid, f in fids.items()})
+        except (T.Stop, OSError) as e:
+            QMessageBox.warning(self, tr("未放行"), advice.err(e))
+            return
+        held = {fid: why for fid, why in res.items() if why}
+        self.refill()
+        toast(self, tr("已放行 %d 份") % (len(fids) - len(held)))
+        if held and QMessageBox.question(self, tr("%d 份没有放行") % len(held), advice.release_held(
+                tr("、").join(sorted(set(held.values()))))) == QMessageBox.Yes:
+            self.start()
 
     def copy_current(self):
         f = self.current()
@@ -2282,7 +2410,7 @@ class Window(QMainWindow):
         try:
             f = R.save_text(self.back.toPlainText(), self.p.root, self.v, self.ai.toPlainText(), self.sent_set(), self.who)
         except OSError as e:
-            return self.warn.setText(tr("保存失败：%s") % e)
+            return self.warn.setText(tr("保存失败：%s") % advice.err(e))
         toast(self, tr("已保存：已还原/%s") % f.name, tr("打开"), self.open_restored, ms=5000)
 
     def open_restored(self):

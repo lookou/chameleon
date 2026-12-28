@@ -516,8 +516,11 @@ class Masker:
                     break
         return sorted(out)
 
-    def residual(self, text, table=False):
-        """独立复查：去掉占位符后再找词库原文和规则命中。返回类别，不返回原文。"""
+    def residual(self, text, table=False, found=None):
+        """独立复查：去掉占位符后再找词库原文和规则命中。返回类别，不返回原文。
+        found：给一个列表时，把命中的原文写法（类别, 文字）放进去，只给界面在本机标出位置用，不写盘、不进日志。"""
+        if found is None:
+            found = []
         norm = normalize_keep(text)
         plain = TOKEN.sub("\n", norm)
         for k in sorted(getattr(self, "keep_words", ()), key=len, reverse=True):   # 保留名称断开，不参与疑似名称复查
@@ -529,17 +532,20 @@ class Masker:
         bad = set()
         for k in sorted(getattr(self, "keep_words", ()), key=len, reverse=True):   # 保留名称里包含的短词不算残留
             low = low.replace(k, "\u0001")
-        for w, (kind, _) in self.lookup.items():
+        for w, (kind, full) in self.lookup.items():
             if w in low:
                 bad.add(tr("词库残留:") + kind)
+                found.append((kind, full))
         for kind, r in SIMPLE:
-            if r.search(plain):
+            for x in r.finditer(plain):
                 bad.add(tr("规则残留:") + kind)
+                found.append((kind, x.group().strip()))
         # 占位符处断开且保留行，只查单段内的疑似名称
         for seg in set(plain.split("\n")):
             for kind, name in collect(seg):
                 if not kept(name, self.keep):
                     bad.add(tr("疑似残留:") + kind)
+                    found.append((kind, name))
         if secret_marked(plain):
             bad.add(tr("涉密标志"))
         return sorted(bad)

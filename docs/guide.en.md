@@ -71,6 +71,8 @@ Use **− 100% ＋** at the top right of the window to make the whole screen big
 A **yellow “Possibly missed” box** at the top left means the app found a word that looks like a company short name but wasn't masked. You must resolve it before releasing:
 - If it **is** a short name, click **Add as short name**, then **Add and reprocess**.
 - If it **isn't** (for example 机械, “machinery”, inside 机械臂, “robot arm”), click **No**.
+- Not sure? **Click the word**: the app jumps to where it appears in the original (in Excel, to that cell) so you can see the context. Click again for the next place.
+- If **none** of the listed words are short names (account names, ordinary words), click **None of these** in the box to confirm them all at once. You can undo within 8 seconds.
 
 ![Possibly missed](images/en/03-review-suspect.png)
 
@@ -106,6 +108,8 @@ After a change all files are processed again, and released files need a new revi
 ### 3.4 Release
 
 When everything looks right, click the blue **Confirm N replacements, release** button at the bottom right (shortcut Ctrl+Enter, or Cmd+Enter on a Mac), then click the next file on the left.
+
+**Release several files at once:** for files that don't matter much and that you've looked over, click **Release in batch (N)…** below the file list on the left and confirm. Files with possible misses or that couldn't be processed aren't released; handle those one by one. The app still runs its final check before releasing.
 
 **At the first release**, the app asks, on the page, for what's still missing. It asks only once:
 - **How to unlock for restoring:** the default is **No password**, with nothing to remember, but restoring then works only on this computer. To restore on another computer, choose **Set a password**.
@@ -203,11 +207,11 @@ The activity log records the computer's login name; there's no name to fill in.
 
 ---
 
-## Scanned PDFs (optional)
+## Scanned PDFs
 
-Scanned PDFs need text recognition before they can be masked. This feature isn't installed by default because it's large (about 300 MB).
+Scanned PDFs need text recognition before they can be masked. Text recognition (Chinese and English) is built into the app: there are no fonts or add-ons to download, and it runs on your computer.
 
-When you need it, click **Install text recognition…** in the scan notice. If the add-on package (`Chameleon-OCR-addon-….zip`) is in your Downloads or Desktop folder, the app finds it automatically; just click **Install**. Then click **Recognize this file**. Review recognized text carefully against the original image on the left.
+When a scan comes up, click **Recognize this file** or **Recognize all scans** in the notice. Recognition is CPU-heavy, a few seconds a page, and you can cancel it at any time. Review recognized text carefully against the original image on the left.
 
 ---
 

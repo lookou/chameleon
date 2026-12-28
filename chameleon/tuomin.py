@@ -400,9 +400,10 @@ def _run(p, pw, files, v, checked, by, progress, cache, ocr=None):
         else:
             body = m.mask("\n\x1e\n".join(r["pages"]))
             txt = "".join("--- 第%d页 ---\n%s\n" % (n, s.strip()) for n, s in enumerate(body.split("\x1e"), 1))
-        left = m.residual(txt if table else body, table)
+        found = []          # 残留的原文写法：只留在内存结果里，供界面在原文里标出来；不写盘
+        left = m.residual(txt if table else body, table, found)
         if left:
-            r.update(status="residual", reason=tr("有残留：") + "、".join(left))
+            r.update(status="residual", reason=tr("有残留：") + "、".join(left), left=list(dict.fromkeys(found)))
             continue
         if r["pictures"] and not table:
             txt += tr("\n（注：有 %d 页含图片，图片内容未输出）\n") % r["pictures"]
@@ -416,9 +417,11 @@ def _run(p, pw, files, v, checked, by, progress, cache, ocr=None):
         txt, r["shown"] = M.render(txt, v)   # 先全部换成编号、查完残留，最后才按所选方式改写
         v.shown.pop(r["fid"], None)
         if r["shown"]:
-            left = m.residual(M.cover(txt, v), table)
+            found = []
+            left = m.residual(M.cover(txt, v), table, found)
             if left:
-                r.update(status="residual", reason=tr("按所选脱敏方式改写后，复查有残留：") + "、".join(left))
+                r.update(status="residual", reason=tr("按所选脱敏方式改写后，复查有残留：") + "、".join(left),
+                         left=list(dict.fromkeys(found)), by_method=True)
                 continue
             v.shown[r["fid"]] = hashlib.sha256(txt.encode("utf-8")).hexdigest()
         r["masked"] = texts[r["fid"]] = txt

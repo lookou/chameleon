@@ -39,7 +39,7 @@ Everything runs on the local computer, and nothing is uploaded. The mapping from
 - **Review and restore side by side.** View the AI version, the original or both side by side, and zoom the whole screen in or out. Before sending, the middle of step ② shows exactly what the AI will receive, and the note for the AI can be edited. In step ③, paste the answer or drop the AI's files on the left.
 - **Choose what is restored.** In the **What to restore** tree, leave whole types or single items as numbers when restoring, for example to share a result without names. A formula that uses a withheld amount is not calculated.
 - **Traceability.** For every placeholder you can see its source, the files it appears in, the send batch and how many times it was restored. The activity log contains no original text, so it can go straight into working papers.
-- **Scanned PDFs (optional).** Text recognition is a separate, signed add-on (RapidOCR / PP-OCRv4, about 300 MB). It isn't installed by default, runs only on request and works offline.
+- **Scanned PDFs.** Text recognition (RapidOCR / PP-OCRv4, Chinese and English) is built into the installers, so there's nothing extra to download. It runs only on request, in a separate process, and works offline.
 - **Made for non-technical users.** No forms or dialogs to start: open a folder (or file) as in VS Code; its name becomes the project name. The only required click is confirming there are no classified files. The audited entity is optional, and the app suggests the company names it found. The password is asked only at the first release and is optional: by default a random key is kept in the system keychain, so restoring works on this computer only. No user name is asked. A “Get started in 3 steps” home page and a fictional sample project to practise on. A plain-language “Next: …” line on every file says what to do. There's a large-text option, and text recognition installs with one click when its package is in Downloads.
 - **Interface languages.** Chinese and English, chosen in Settings → Language. Adding a language needs no code (see below).
 
@@ -78,12 +78,12 @@ chameleon/              the application (Python package; python -m chameleon)
   tuomin.py             projects, release, send log, command line
   restore.py records.py restore and audit trail
   lexicon.py builtin_terms.py       word-list groups and built-in lists
-  ocr.py ocr_helper.py  optional OCR add-on (signed installer, separate process)
+  ocr.py ocr_helper.py  text recognition (bundled helper in a separate process; signed add-on updates)
   i18n.py locales/      interface languages
   app/                  PySide6 interface
 tests/                  pytest suite (fictional data only)
 docs/                   design notes, usability kit, related work, third-party licenses
-packaging/              installers and OCR add-on build, signing (see packaging/README.md)
+packaging/              installers, the bundled OCR helper, add-on signing (see packaging/README.md)
 requirements/           base, dev, build and OCR dependency lists
 pyproject.toml          package metadata and test settings
 ```
@@ -100,9 +100,9 @@ python -m chameleon.i18n check fr      # reports missing, stale and placeholder-
 
 The new language appears in Settings → Language automatically. Only interface text is translated. Placeholder types inside `【公司0001】`, project folder names on disk, and detection rules are data and stay unchanged.
 
-### Building installers and the OCR add-on
+### Building installers
 
-See [packaging/README.md](packaging/README.md). The OCR add-on is signed with an Ed25519 release key that is kept outside this repository. The app contains only the public key (`packaging/ocr_pubkey.txt`), so forks must generate their own key with `packaging/make_signing_key.py`.
+See [packaging/README.md](packaging/README.md). The installers include the OCR helper. The optional OCR add-on, for updating it separately, is signed with an Ed25519 release key that is kept outside this repository. The app contains only the public key (`packaging/ocr_pubkey.txt`), so forks must generate their own key with `packaging/make_signing_key.py`.
 
 ## Security notes
 

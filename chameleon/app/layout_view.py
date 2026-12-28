@@ -498,7 +498,7 @@ class LayoutView(QWidget):
         from chameleon import ocr as O
         ok = r.get("status") == "ok" and r.get("masked")
         self.rstack.setCurrentIndex(0 if ok else 1)
-        self.msg.setText("" if ok else (tr("这份文件没有输出：%s") % r.get("reason", "")))
+        self.msg.setText("" if ok else tr("这份文件没有输出。请按上方红色提示里的步骤处理。"))
         self.order = []
         ocr = {int(k): v for k, v in (r.get("ocr") or {}).items()}
         per_page, shown = {}, r.get("shown") or {}

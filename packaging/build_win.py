@@ -51,14 +51,18 @@ def sha(f):
 
 
 def main():
-    say("0/5 OCR 组件包（可选安装的文字识别，需要签名私钥；SKIP_OCR=1 跳过）")
-    # 组件包单独签名，主程序只带公钥：两者互不依赖，跳过组件包不影响主程序接受以后发布的组件包
+    say("0/5 文字识别组件（装进程序里；OCR_ADDON=1 另打签名组件包，需要私钥；REUSE_OCR=1 用已有的 dist/ocr）")
+    # 主程序自带识别组件，用户不用另外安装。签名组件包只用于以后单独更新，可不打
     if not (ROOT / "packaging" / "ocr_pubkey.txt").is_file():
         sys.exit("没有 packaging/ocr_pubkey.txt：先运行 python packaging/make_signing_key.py")
-    if os.environ.get("SKIP_OCR") == "1":
-        print("跳过组件包")
+    helper = DIST / "ocr" / "ocr_helper.exe"
+    if os.environ.get("REUSE_OCR") == "1" and helper.is_file():
+        print("用已有的 dist/ocr")
     else:
-        subprocess.run([sys.executable, str(ROOT / "packaging" / "make_ocr_addon.py")], check=True)
+        extra = [] if os.environ.get("OCR_ADDON") == "1" else ["--no-pack"]
+        subprocess.run([sys.executable, str(ROOT / "packaging" / "make_ocr_addon.py")] + extra, check=True)
+    if not helper.is_file():
+        sys.exit("没有 dist/ocr/ocr_helper.exe，文字识别组件没打出来")
 
     say("1/5 图标")
     if not (ROOT / "packaging" / "icon" / "app.ico").exists():
@@ -69,6 +73,7 @@ def main():
     subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--log-level", "WARN",
                     "--distpath", str(DIST), "--workpath", str(ROOT / "build"), str(ROOT / "packaging" / "tuomin.spec")],
                    check=True, cwd=ROOT)
+    shutil.copytree(DIST / "ocr", APPDIR / "ocr", symlinks=True)     # 文字识别组件装进程序
 
     say("3/5 签名")
     print("已签名" if sign(EXE) else "未签名（没有设置 WIN_SIGN_PFX）：首次运行 Windows 可能提示“未知发布者”")

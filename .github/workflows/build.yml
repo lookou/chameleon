@@ -39,7 +39,7 @@ jobs:
           $PY -m pip install -q -r requirements/dev.txt -c packaging/constraints.txt
           QT_QPA_PLATFORM=offscreen $PY -m pytest -q -x
       - name: signing key
-        # 仓库 Secrets 里的 OCR_SIGN_KEY（私钥 PEM 全文）；没设就只打主程序，不打 OCR 组件包
+        # 文字识别组件总是装进主程序。仓库 Secrets 里有 OCR_SIGN_KEY（私钥 PEM 全文）时，另打一份签名组件包（单独更新用）
         shell: bash
         env:
           KEY: ${{ secrets.OCR_SIGN_KEY }}
@@ -48,9 +48,8 @@ jobs:
           if [ -n "$KEY" ]; then
             printf '%s\n' "$KEY" > "$RUNNER_TEMP/ocr_sign_key.pem"
             echo "TUOMIN_SIGN_KEY=$RUNNER_TEMP/ocr_sign_key.pem" >> "$GITHUB_ENV"
+            echo "OCR_ADDON=1" >> "$GITHUB_ENV"
             [ -z "$PASS" ] || echo "TUOMIN_SIGN_PASS=$PASS" >> "$GITHUB_ENV"
-          else
-            echo "SKIP_OCR=1" >> "$GITHUB_ENV"
           fi
       - name: build (Windows)
         if: runner.os == 'Windows'

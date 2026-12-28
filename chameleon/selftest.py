@@ -143,8 +143,10 @@ def run(out=None):
             from chameleon import ocr as O
             k = O.pubkeys()
             assert k, "没有组件签名公钥，装不了组件包"
-            return "%s；可安装签名的组件包（%s，接口 %d）" % (O.status(), O.platform_tag(), O.PROTOCOL)
-        step("文字识别组件（可选，只检查）", ocr_addon)
+            if getattr(sys, "frozen", False):           # 正式安装包必须自带、能识别
+                return "%s；识别示例图 %d 字（%s）" % (O.status(), O.selftest_bundled(), O.platform_tag())
+            return "%s；源码运行，不带组件（%s，接口 %d）" % (O.status(), O.platform_tag(), O.PROTOCOL)
+        step("文字识别（中英文，本机）", ocr_addon)
 
         def ui():
             from chameleon.app import shell as U

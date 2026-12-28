@@ -166,6 +166,8 @@ QPushButton#ghost { background: transparent; border: 1px solid transparent; colo
 QPushButton#ghostSmall { background: transparent; border: 1px solid transparent; color: $text2; padding: 3px 6px; font-size: 12px; }
 QPushButton#ghostSmall:hover { background: $hover; color: $text; }
 QPushButton#ghost:hover { background: $primary_soft; }
+QPushButton#link { background: transparent; border: none; color: $warning_text; font-weight: bold; text-decoration: underline; padding: 3px 2px; text-align: left; }
+QPushButton#link:hover { color: $primary_text; }
 QPushButton#ghost:disabled { color: $text3; }
 QPushButton#ghost[active="true"] { background: $primary_soft; border: 1px solid $border2; }
 QListWidget#groups { border: none; background: transparent; padding: 0; }

@@ -1,4 +1,5 @@
-"""打 OCR 组件包（可选安装的文字识别组件），并用发布方私钥签名。
+"""打文字识别组件 dist/ocr（主安装包会把它装进程序里），再打成签名的 OCR 组件包（单独更新用，可选）。
+只要 dist/ocr、不要组件包时加 --no-pack，不需要私钥。
 
 主程序只带公钥（packaging/ocr_pubkey.txt），装组件包时验签名，所以组件包和主程序可以分开打、先后不限；
 Mac、Windows 各在自己的电脑上打一份即可。第一次先运行 make_signing_key.py 生成密钥。
@@ -33,7 +34,7 @@ def load_key():
     from cryptography.hazmat.primitives import serialization
     if not KEY.is_file():
         sys.exit("没有签名私钥 %s。第一次请运行 python packaging/make_signing_key.py；"
-                 "或设 TUOMIN_SIGN_KEY 指向私钥；不打组件包请设 SKIP_OCR=1" % KEY)
+                 "或设 TUOMIN_SIGN_KEY 指向私钥；只要 dist/ocr、不打组件包请加 --no-pack" % KEY)
     pw = os.environ.get("TUOMIN_SIGN_PASS", "").encode("utf-8") or None
     key = serialization.load_pem_private_key(KEY.read_bytes(), password=pw)
     pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
@@ -76,5 +77,9 @@ def pack(d, exe, key):
 
 
 if __name__ == "__main__":
-    k = load_key()                  # 先查私钥，免得白打半天
-    pack(*build(), k)
+    # --no-pack：只打出 dist/ocr（装进主程序用），不需要私钥、不出组件包
+    if "--no-pack" in sys.argv:
+        build()
+    else:
+        k = load_key()              # 先查私钥，免得白打半天
+        pack(*build(), k)

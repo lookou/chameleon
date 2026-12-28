@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QMessageBox
 from chameleon import engine as E
 from chameleon import ocr as O
 from chameleon import tuomin as T
-from chameleon.app import dialogs, project, theme
+from chameleon.app import project, theme
 from test_tuomin import LINES, pdf
 from test_ui import PW, app, drop, wait  # noqa: F401
 
@@ -42,6 +42,74 @@ def test_review_says_what_to_do_next(win, tmp_path):
     wait(win)
     win.list.setCurrentRow(1)
     assert "交给 AI" in win.guide.text()
+
+
+REASONS = ["无法打开（加密或损坏）", "空文件", "水印无法干净去除", "字体编码异常，文字提取不可靠",
+           "旧版 Word（.doc）读不了，请用 Word 或 WPS 另存为 .docx 后再处理", "文件解压后过大",
+           "内容基本是图片（扫描件），需 OCR", "没有文字", "有公式没有计算结果，请用 Excel 打开并保存一次", "没有数据"]
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_every_stop_reason_has_numbered_steps(lang, monkeypatch):
+    """每条“没有输出”都有自己的标题和 1. 2. 步骤；换成英文界面也对得上（引擎的原因是翻译过的）。"""
+    from chameleon import i18n
+    from chameleon.app import advice
+    old = i18n.current()
+    monkeypatch.setenv(i18n.ENV, old)
+    i18n.set_language(lang)
+    try:
+        fallback = advice.stop({"status": "blocked", "reason": "解析失败 X"})[0]
+        titles = set()
+        for why in REASONS:
+            title, text = advice.stop({"status": "blocked", "reason": i18n.tr(why)})
+            assert title != fallback and "1. " in text and "2. " in text, why
+            titles.add(title)
+        assert len(titles) == len(REASONS)
+        assert "1. " in advice.stop({"status": "blocked", "reason": "解析失败 X"})[1]
+        for f in (advice.watermark()[1], advice.ocr_missing(), advice.restore_bad(), advice.restore_unsent(),
+                  advice.sync_folder(), advice.release_held("x"), advice.terms_failed(OSError("x"))):
+            assert "1. " in f and "2. " in f
+    finally:
+        i18n.set_language(old)
+
+
+def test_residual_lists_and_marks_what_was_not_masked(win, tmp_path, monkeypatch):
+    """复查没通过：横幅列出没遮住的原文写法、在原文里标橙色，并一步一步说怎么处理；能直接打开原件。"""
+    from chameleon.app import advice
+    found = []
+    m = E.Masker([], E.Vault())
+    assert m.residual("联系电话 13900001234，合同金额 380,000.00 元", False, found)
+    assert ("电话", "13900001234") in found and ("金额", "380,000.00") in found
+    pdf(tmp_path / "a.pdf", LINES)
+    drop(win, tmp_path / "a.pdf")
+    wait(win)
+    win.list.setCurrentRow(0)
+    f = win.current()
+    r = win.results[f]
+    word = next(x for x in win.otext.split() if len(x) >= 4 and "页" not in x)
+    r.update(status="residual", reason="有残留：规则残留:金额", left=[("金额", word)], masked="")
+    win.set_view("text")
+    win.show_current()
+    title, text = advice.stop(r)
+    assert win.b_stop.isVisible() and win.b_stop.title.text() == title == "还有没遮住的内容，这份文件先不输出"
+    assert "“%s”" % word in text and "1. " in text and "＋ 遮住" in text
+    i = win.otext.index(word)
+    assert (i, i + len(word)) in win.owarn                       # 原文里标出来了
+    opened = []
+    monkeypatch.setattr(project.QDesktopServices, "openUrl", lambda u: opened.append(u.toLocalFile()))
+    win.b_stop.action.click()
+    assert opened == [str(f)]
+
+
+def test_broken_file_banner_gives_steps_and_opens_original(win, tmp_path, monkeypatch):
+    bad = tmp_path / "坏.pdf"
+    bad.write_bytes(b"%PDF-1.4 not really a pdf")
+    drop(win, bad)
+    wait(win)
+    win.list.setCurrentRow(0)
+    assert win.b_stop.isVisible() and win.b_stop.title.text() == "文件打不开：有打开密码，或文件已损坏"
+    assert "1. " in win.b_stop.text.text() and "打开这份原件" in win.b_stop.text.text()
+    assert win.b_stop.action.text() == "打开这份原件"
 
 
 def test_release_gate_defaults_to_no_password(monkeypatch):
@@ -82,7 +150,8 @@ def test_finds_addon_package_in_downloads(tmp_path):
     assert O.find_package([down, desk, tmp_path / "没有"]) == new
 
 
-def test_scan_banner_offers_install_when_missing(win, tmp_path, monkeypatch):
+def test_scan_banner_says_reinstall_when_ocr_missing(win, tmp_path, monkeypatch):
+    """正式安装包自带文字识别；缺了只会是程序不完整：提示重新安装，不让人去找组件包或字体。"""
     monkeypatch.setenv("TUOMIN_OCR", "off")
     from test_ocr import SCAN, scan_pdf
     f = tmp_path / "扫描.pdf"
@@ -90,11 +159,9 @@ def test_scan_banner_offers_install_when_missing(win, tmp_path, monkeypatch):
     drop(win, f)
     wait(win)
     win.list.setCurrentRow(0)
-    assert win.b_ocr.isVisible() and win.ocr_install_btn.isVisible() and not win.ocr_btn.isVisible()
-    called = []
-    monkeypatch.setattr(dialogs, "install_ocr", lambda parent, *a, **k: called.append(parent) or (False, ""))
-    win.ocr_install_btn.click()
-    assert called == [win]
+    assert win.b_ocr.isVisible() and not win.ocr_btn.isVisible() and not win.ocr_all_btn.isVisible()
+    text = win.b_ocr.text.text()
+    assert "重新下载最新版" in text and "1. " in text and "组件包" not in text and not hasattr(win, "ocr_install_btn")
 
 
 def test_page_view_keeps_its_place_after_reprocess(monkeypatch):

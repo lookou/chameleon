@@ -1,4 +1,5 @@
-"""可选的文字识别（OCR）。默认不装：组件大（下载约 110 MB，装好约 300 MB），又吃 CPU，需要时在“设置 → 文字识别”从组件包安装。
+"""文字识别（OCR）。正式安装包里自带识别组件（程序里的 ocr 文件夹，PP-OCRv4 中英文模型），扫描件在复核页点“识别”才开始。
+也可以从签名的组件包安装或更新（“设置 → 文字识别”）；装了组件包时优先用它。
 
 组件是单独的程序（ocr_helper），在自己的进程里跑，不进主程序。主程序把 PDF 路径和页码交给它，
 它从管道返回每行文字和位置；不写临时文件，不联网。
@@ -63,7 +64,37 @@ def command():
         exe = addon_dir() / m.get("entry", "")
         if exe.is_file():
             return [str(exe)]
+    exe = bundled()
+    return [str(exe)] if exe else None
+
+
+def bundled(exe_dir=None):
+    """安装包自带的识别组件：Windows 在程序旁边的 ocr 文件夹，Mac 在 .app/Contents/Resources/ocr。源码运行时没有。"""
+    if exe_dir is None:
+        if not getattr(sys, "frozen", False):
+            return None
+        exe_dir = Path(sys.executable).resolve().parent
+    name = "ocr_helper.exe" if os.name == "nt" else "ocr_helper"
+    for d in (Path(exe_dir) / "ocr", Path(exe_dir).parent / "Resources" / "ocr"):
+        if (d / name).is_file():
+            return d / name
     return None
+
+
+def selftest_bundled():
+    """跑自带组件的自检（识别一张内置的示例图）。返回识别出的字数。"""
+    exe = bundled()
+    if not exe:
+        raise Error(tr("程序里没有文字识别组件"))
+    r = subprocess.run([str(exe), "--selftest"], capture_output=True, timeout=300,
+                       creationflags=0x08000000 if os.name == "nt" else 0)
+    try:
+        x = json.loads(r.stdout.decode("utf-8", "replace").strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        x = {}
+    if r.returncode or not x.get("ok"):
+        raise Error(tr("文字识别组件自检失败"))
+    return x.get("chars", 0)
 
 
 def available():
@@ -76,6 +107,8 @@ def status():
     m = manifest()
     if m and available():
         return tr("已安装　组件 %s　%s") % (m.get("version", "?"), m.get("model", ""))
+    if bundled():
+        return tr("已内置（PP-OCRv4 中英文）")
     return tr("未安装")
 
 

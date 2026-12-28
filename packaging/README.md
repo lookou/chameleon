@@ -53,13 +53,14 @@ Windows: "%LOCALAPPDATA%\Programs\脱敏与还原\脱敏与还原.exe" --selftes
 ## 用户数据在哪里
 程序只装程序。项目、词库、设置、映射表都在用户文件夹下的 `审计脱敏`（或项目自选位置），升级或卸载都不动它们。
 
-## OCR 组件包（可选安装的文字识别）
-主安装包里没有文字识别：组件大（下载约 110–120 MB，装好约 300 MB），又吃 CPU，默认不装。
+## 文字识别组件（装在程序里）和 OCR 组件包（单独更新用）
+主安装包自带文字识别：`build_mac.sh` / `build_win.py` 第 0 步用 `make_ocr_addon.py --no-pack` 打出 `dist/ocr`（不需要私钥），再装进程序（Mac：`.app/Contents/Resources/ocr`，逐个临时签名；Windows：程序旁边的 `ocr\`）。安装包自检会真的识别一张示例图，识别不了就不出安装包。`REUSE_OCR=1` 直接用已有的 `dist/ocr`（省几分钟）。
+另外可以打签名的 OCR 组件包，用来以后单独更新识别组件（设 `OCR_ADDON=1`，需要私钥）；装了组件包时程序优先用它，卸载后回到自带的。
 - **签名**：组件包里的 `manifest.json` 列出每个文件的 sha256，`manifest.sig` 是发布方私钥（Ed25519）对它的签名。主程序只带公钥 `packaging/ocr_pubkey.txt`，安装时验签名、核对文件一个不多一个不少、逐个核对 sha256，再跑组件自检。所以组件包和主程序**互不依赖、先后不限**：同一平台、接口版本（`ocr.PROTOCOL`）相同的签名组件包，新旧主程序都能装
 - **密钥只生成一次**：`python packaging/make_signing_key.py`，私钥默认存 `~/.tuomin-release/ocr_sign_key.pem`（权限 600，不进仓库、不进安装包），公钥追加到 `packaging/ocr_pubkey.txt`（要提交进仓库）。私钥请另外加密备份；丢了只能换新密钥，已发出去的主程序不认新密钥签的组件包。可用 `TUOMIN_SIGN_PASS` 给私钥加密码
-- 在另一台电脑（例如 Windows）上打组件包：把私钥拷过去，设 `TUOMIN_SIGN_KEY=私钥路径`。GitHub 云端打包：把私钥全文存为仓库 Secret `OCR_SIGN_KEY`（有密码再存 `OCR_SIGN_PASS`）；没设就只打主程序
-- `build_mac.sh` / `build_win.py` 第 0 步打组件包 `dist/审计脱敏OCR组件-版本-平台.zip`；没有私钥会停下并提示。`SKIP_OCR=1` 跳过，只打主程序（主程序照样能装以后发布的组件包）
+- 在另一台电脑（例如 Windows）上打组件包：把私钥拷过去，设 `TUOMIN_SIGN_KEY=私钥路径`。GitHub 云端打包：把私钥全文存为仓库 Secret `OCR_SIGN_KEY`（有密码再存 `OCR_SIGN_PASS`）时另打组件包；没设也照样把识别组件装进主程序
+- `OCR_ADDON=1` 时第 0 步另打组件包 `dist/审计脱敏OCR组件-版本-平台.zip`；没有私钥会停下并提示
 - 改了 `ocr_helper` 的输入输出格式时把 `ocr.PROTOCOL` 加一；旧组件有问题要停用时调高 `ocr.ADDON_MIN`
 - 打组件包的环境：`pip install --no-deps rapidocr_onnxruntime==1.4.4`，再 `pip install --only-binary=:all: -r requirements/ocr.txt`（用 headless 版 OpenCV，不要装 opencv-python，它自带的 Qt 会和 PySide6 冲突）
 - 单独打组件包：`python packaging/make_ocr_addon.py`（打完自动自检）。Mac 和 Windows 各在自己的电脑上打一份
-- 发布时把组件包和主安装包放在一起，用户需要时在“设置 → 文字识别 → 安装组件…”选择它
+- 组件包只在要单独更新识别组件时发布；用户在“设置 → 文字识别 → 更新组件…”选择它

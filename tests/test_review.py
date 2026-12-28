@@ -120,6 +120,85 @@ def test_suspect_must_be_resolved_before_release(win, tmp_path):
     assert "suspect_ignored" in log and "启岳" not in log               # 日志不记原文
 
 
+def test_click_suspect_jumps_to_each_place_in_the_original(win, tmp_path):
+    """点“可能漏掉”的词：跳到原文里它出现的地方（文字视图、标出位置），再点跳到下一处；表格跳到那个格子。"""
+    win.p.add_term("公司", "北京启岳贸易有限公司")
+    pdf(tmp_path / "a.pdf", ["客户名称:北京启岳贸易有限公司", "本年向启岳销售商品,款项已经收回", "其余说明启岳文字内容"])
+    drop(win, tmp_path / "a.pdf")
+    wait(win)
+    win.list.setCurrentRow(0)
+    links = [b for b in win.inspector.sus.findChildren(QPushButton) if b.objectName() == "link"]
+    assert [b.text() for b in links] == ["启岳  ↗"]
+    links[0].click()
+    assert not win.in_layout()
+    spans = [(a, b) for a, b in win.suspect_hits(win.results[win.current()], "启岳")]
+    assert len(spans) == 2                                  # 全称里那处已替换，不算
+    c = win.orig.cursorForPosition(win.orig.viewport().rect().center())
+    first = win.orig.extraSelections()
+    assert any((s.cursor.selectionStart(), s.cursor.selectionEnd()) == spans[0] for s in first)
+    win.find_suspect("启岳")
+    assert win.sus_pos[(str(win.current()), "启岳")] == 1
+    win.find_suspect("启岳")
+    assert win.sus_pos[(str(win.current()), "启岳")] == 0       # 转回第一处
+    assert c is not None
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["客户", "北京启岳贸易有限公司"])
+    ws.append(["备注", "启岳 回款"])
+    ws2 = wb.create_sheet("明细")
+    ws2.append(["说明", "已和启岳对账"])
+    wb.save(tmp_path / "t.xlsx")
+    drop(win, tmp_path / "t.xlsx")
+    wait(win)
+    i = next(k for k in range(win.list.count()) if win.list.item(k).data(Qt.UserRole).endswith("t.xlsx"))
+    win.list.setCurrentRow(i)
+    r = win.results[win.current()]
+    assert "启岳" in r["suspects"]
+    hits = win.suspect_hits(r, "启岳")
+    assert (0, 1, 1) in hits and (1, 0, 1) in hits
+    for want in hits:
+        win.find_suspect("启岳")
+        ix = win.gorig.currentIndex()
+        assert (win.sheet.currentIndex(), ix.row(), ix.column()) == want
+
+
+def test_ignore_all_suspects_at_once_and_undo(win, tmp_path):
+    win.p.add_term("公司", "北京启岳贸易有限公司")
+    win.p.add_term("公司", "上海澄川机电有限公司")
+    pdf(tmp_path / "a.pdf", ["客户:北京启岳贸易有限公司,上海澄川机电有限公司", "向启岳销售,向澄川采购", "其余说明文字内容"])
+    drop(win, tmp_path / "a.pdf")
+    wait(win)
+    win.list.setCurrentRow(0)
+    f = win.current()
+    assert sorted(win.results[f]["suspects"]) == ["启岳", "澄川"] and win.inspector.sus_all.isVisible()
+    win.inspector.sus_all.click()
+    assert win.results[f]["suspects"] == [] and win.ok_btn.isEnabled() and set(win.v.ignored) >= {"启岳", "澄川"}
+    log = (win.p.root / "操作日志.jsonl").read_text(encoding="utf-8")
+    assert '"n": 2' in log and "启岳" not in log                      # 记了几个，不记原文
+    assert click_toast_action()                                          # 撤销
+    wait(win)
+    assert sorted(win.results[win.files[0]]["suspects"]) == ["启岳", "澄川"]
+
+
+def test_batch_release_skips_files_that_need_attention(win, tmp_path):
+    win.p.add_term("公司", "北京启岳贸易有限公司")
+    pdf(tmp_path / "a.pdf", LINES)
+    pdf(tmp_path / "b.pdf", LINES[:3])
+    pdf(tmp_path / "c.pdf", ["客户名称:北京启岳贸易有限公司", "本年向启岳销售商品,款项已经收回", "其余说明文字内容"])
+    drop(win, tmp_path / "a.pdf", tmp_path / "b.pdf", tmp_path / "c.pdf")
+    wait(win)
+    win.list.setCurrentRow(0)
+    c = next(f for f in win.files if f.name == "c.pdf")
+    assert win.results[c]["suspects"] and len(win.batch_ready()) == 2
+    assert win.okall_btn.isEnabled() and "2" in win.okall_btn.text()
+    win.okall_btn.click()
+    wait(win)
+    assert [win.state(f) for f in win.files if f != c] == ["done", "done"]
+    assert win.state(c) == "wait"                                        # 有可能漏掉的不放行
+    assert not win.batch_ready() and not win.okall_btn.isEnabled()
+
+
 def test_filters(win, tmp_path):
     pdf(tmp_path / "a.pdf", LINES)
     pdf(tmp_path / "b.pdf", image=True)

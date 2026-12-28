@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QHB
 from chameleon import engine as E
 from chameleon import tuomin as T
 
-from . import theme
+from . import advice, theme
 from .dialogs import counts, me, settings
 from .library import LibraryPage
 from .project import PROMPT, Window
@@ -135,7 +135,7 @@ class SettingsPage(QWidget):
         self.move_btn = button(tr("更改位置…"), self.change_location, "", "folder")
         self.move_btn.setEnabled(not os.environ.get("TUOMIN_HOME"))
         hint = storage.cloud_hint(T.base())
-        warn = Banner("warning", tr("像是网盘同步目录（%s）") % hint, tr("明文内容可能被同步到云端，建议换到本机加密磁盘。")) if hint else None
+        warn = Banner("warning", tr("像是网盘同步目录（%s）") % hint, advice.sync_folder()) if hint else None
         c3, l3 = card(label(tr("存储位置"), "h2"),
                       label(tr("项目、词库、设置都在这个文件夹。项目里的脱敏结果、复核清单、已还原文件和词库是明文，"
                             "请放在加密磁盘上（macOS FileVault / Windows BitLocker），不要放在网盘同步目录。"), "muted"),
@@ -155,10 +155,9 @@ class SettingsPage(QWidget):
         self.ocr_label = label("", "muted", wrap=False)
         self.ocr_install = button(tr("安装组件…"), self.install_ocr, "", "download")
         self.ocr_remove = button(tr("卸载"), self.remove_ocr, "ghost", "trash")
-        c6, l6 = card(label(tr("文字识别（扫描件，可选）"), "h2"),
-                      label(tr("扫描件要先识别出文字才能脱敏。识别组件默认不安装：下载约 110 MB、装好约 300 MB，识别时较耗 CPU（普通笔记本每页 3–5 秒）。"
-                            "需要时从正式发布的“OCR 组件包”安装（会核对签名）；全程在本机，不联网。"
-                            "装好后，扫描件不会自动识别，在复核页点“识别”才开始。"), "muted"),
+        c6, l6 = card(label(tr("文字识别（扫描件）"), "h2"),
+                      label(tr("扫描件要先识别出文字才能脱敏。文字识别已经装在程序里（中英文），不用另外下载字体或组件；"
+                            "全程在本机，不联网。识别时较耗 CPU（普通笔记本每页 3–5 秒），所以扫描件不会自动识别，在复核页点“识别”才开始。"), "muted"),
                       hbox(self.ocr_label, self.ocr_remove, self.ocr_install, stretch_at=1), margins=18)
         lay.addWidget(c6)
         self.ocr_refresh()
@@ -176,6 +175,8 @@ class SettingsPage(QWidget):
         self.ocr_label.setText(tr("状态：") + O.status())
         self.ocr_remove.setVisible(O.manifest() is not None)
         self.ocr_install.setText(tr("更新组件…") if O.manifest() else tr("安装组件…"))
+        # 自带组件时不再提示安装；只有已装过组件包（可更新、卸载）或程序里缺组件时才显示
+        self.ocr_install.setVisible(O.manifest() is not None or not O.available())
 
     def install_ocr(self, path=None, confirm=True):
         from .dialogs import install_ocr
@@ -185,8 +186,8 @@ class SettingsPage(QWidget):
 
     def remove_ocr(self, confirm=True):
         from chameleon import ocr as O
-        if confirm and QMessageBox.question(self, tr("文字识别"), tr("卸载文字识别组件？已识别的结果保留在各项目里（加密），"
-                                                             "新的扫描件要重新安装后才能识别。")) != QMessageBox.Yes:
+        if confirm and QMessageBox.question(self, tr("文字识别"), tr("卸载另外装的文字识别组件？已识别的结果保留在各项目里（加密）；"
+                                                             "卸载后改用程序自带的文字识别。")) != QMessageBox.Yes:
             return
         O.uninstall()
         self.ocr_refresh()

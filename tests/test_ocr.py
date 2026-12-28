@@ -217,6 +217,34 @@ def test_repo_has_public_key_and_no_private_key():
 
 
 @pytest.mark.skipif(os.name == "nt", reason="用 sh 脚本冒充组件")
+def test_bundled_helper_is_found_and_used(tmp_path, addon, monkeypatch):
+    """正式安装包自带组件：Windows 在程序旁边的 ocr/，Mac 在 .app/Contents/Resources/ocr/。装了组件包时优先用组件包。"""
+    import sys
+    from pathlib import Path
+    assert O.bundled() is None                                  # 源码运行：没有自带组件
+    for layout in ("win", "mac"):
+        app_dir = tmp_path / layout / "MacOS"
+        helper = (app_dir / "ocr" if layout == "win" else app_dir.parent / "Resources" / "ocr") / "ocr_helper"
+        helper.parent.mkdir(parents=True)
+        helper.write_text('#!/bin/sh\necho \'{"ok": true, "chars": 20}\'\n')
+        helper.chmod(0o755)
+        assert O.bundled(app_dir) == helper
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(app_dir / "脱敏与还原"))
+    assert O.available() and O.command() == [str(helper)]
+    assert O.status().startswith("已内置") and O.selftest_bundled() == 20
+    d, key = addon
+    O.install(signed_zip(tmp_path, "ocr.zip", key))
+    assert O.command() == [str(d / "ocr" / "ocr_helper")]       # 组件包优先
+    O.uninstall()
+    assert O.command() == [str(helper)]                         # 卸载后回到自带的
+    helper.write_text("#!/bin/sh\nexit 1\n")
+    with pytest.raises(O.Error, match="自检失败"):
+        O.selftest_bundled()
+    assert Path(O.bundled()).name == "ocr_helper"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="用 sh 脚本冒充组件")
 def test_install_signed_addon_and_selftest(tmp_path, addon):
     d, key = addon
     good = signed_zip(tmp_path, "ocr.zip", key)
@@ -325,7 +353,7 @@ def test_window_ocr_on_demand(tmp_path, monkeypatch):
     drop(w, f)
     wait_all(w)
     assert w.state(f) == "blocked" and w.b_ocr.isVisible() and not w.b_stop.isVisible()
-    assert "安装文字识别" in w.b_ocr.text.text() and w.ocr_install_btn.isVisible() and not w.ocr_btn.isVisible()
+    assert "重新下载最新版" in w.b_ocr.text.text() and not w.ocr_btn.isVisible()
     monkeypatch.setenv("TUOMIN_OCR", "dev")
     w.show_current()
     assert w.ocr_btn.isEnabled() and "预计" in w.b_ocr.text.text()
